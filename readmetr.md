@@ -108,6 +108,7 @@ Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** a
 | macOS (Apple Silicon) | `S3MANAGER_<sürüm>_aarch64.dmg` |
 | macOS (Intel) | `S3MANAGER_<sürüm>_x64.dmg` |
 | Linux x86_64 | `.AppImage`, `.deb` veya `.rpm` |
+| Linux ARM64 | `.AppImage`, `.deb` veya `.rpm` (`aarch64` / `arm64`) |
 
 Minimum macOS **10.15 Catalina**'dır (Tauri/WKWebView). Linux'ta WebKitGTK 4.1 gerekir (güncel GNOME/KDE dağıtımlarında kuruludur).
 
@@ -255,7 +256,7 @@ git tag v1.1.0
 git push origin main v1.1.0
 ```
 
-`Release` workflow'u notlar dosyasından taslak release açar, `tauri-action` ile Windows, macOS (arm64 + x86_64) ve Linux paketlerini derleyip imzalar, `latest.json` (güncelleme listesi) içinde tüm platformların bulunduğunu denetler ve ancak ondan sonra yayınlar. Denetim geçmezse release taslak kalır.
+`Release` workflow'u notlar dosyasından taslak release açar, `tauri-action` ile Windows, macOS (arm64 + x86_64) ve Linux (x86_64 + arm64) paketlerini derleyip imzalar, `latest.json` (güncelleme listesi) içinde tüm platformların bulunduğunu denetler ve ancak ondan sonra yayınlar. Denetim geçmezse release taslak kalır.
 
 İmzalama için `TAURI_SIGNING_PRIVATE_KEY` ve `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` depo secret'ları gerekir; eşleşen açık anahtar `src-tauri/tauri.conf.json` içindedir. **Özel anahtarı ve parolasını yedekleyin.** Kurulu uygulamalar yalnızca bu anahtarla imzalanmış güncellemeyi kabul eder; kaybolursa herkesin elle yeniden kurması gerekir. Yerel ve CI derlemeleri anahtar istemez.
 

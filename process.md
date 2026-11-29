@@ -17,6 +17,13 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-11-30 — Linux ARM64 paketleri
+
+- **Ne:** CI ve release matrislerine `ubuntu-22.04-arm` eklendi (AppImage, deb, rpm); `latest.json` denetimi `linux-aarch64-*` girişlerini de arıyor. ARM64 paketleri gerçek donanımda denenmedi.
+- **Dosyalar:** `.github/workflows/{ci,release}.yml`, `README.md`, `readmetr.md`, `LLM.md`, `docs/index.html`, `release-notes/v1.1.0.md`
+
+---
+
 ## 2026-11-30 — Otomatik güncelleme
 
 - **Ne:** `tauri-plugin-updater` + `tauri-plugin-process`; bildirimde ve Ayarlar → Hakkında'da “Güncelle”. Aktif transferler onayla iptal edilip multipart temizliği beklenir. Kaynaktan derlenen sürümler yalnızca sayfaya yönlendirir.

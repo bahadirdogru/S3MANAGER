@@ -112,6 +112,7 @@ Download the file for your platform from [Releases](https://github.com/bahadirdo
 | macOS (Apple Silicon) | `S3MANAGER_<version>_aarch64.dmg` |
 | macOS (Intel) | `S3MANAGER_<version>_x64.dmg` |
 | Linux x86_64 | `.AppImage`, `.deb` or `.rpm` |
+| Linux ARM64 | `.AppImage`, `.deb` or `.rpm` (`aarch64` / `arm64`) |
 
 Minimum macOS is **10.15 Catalina** (Tauri/WKWebView). Linux needs WebKitGTK 4.1 (preinstalled on current GNOME/KDE distributions).
 
@@ -300,7 +301,7 @@ git tag v1.1.0
 git push origin main v1.1.0
 ```
 
-The `Release` workflow creates a draft release from the notes file, builds and signs Windows, macOS (arm64 + x86_64) and Linux bundles with `tauri-action`, checks that `latest.json` (the updater manifest) lists every platform, and only then publishes. If that check fails the release stays a draft.
+The `Release` workflow creates a draft release from the notes file, builds and signs Windows, macOS (arm64 + x86_64) and Linux (x86_64 + arm64) bundles with `tauri-action`, checks that `latest.json` (the updater manifest) lists every platform, and only then publishes. If that check fails the release stays a draft.
 
 Signing needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the matching public key is in `src-tauri/tauri.conf.json`. **Keep a backup of the private key and password.** Installed apps accept only updates signed with it, so losing it means every user has to reinstall by hand. Local and CI builds do not need the key.
 

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf xdg-utils
 
 jobs:
   test:
@@ -66,6 +66,8 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04
+            args: ""
+          - os: ubuntu-22.04-arm
             args: ""
           - os: windows-latest
             args: ""
