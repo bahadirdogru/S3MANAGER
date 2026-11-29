@@ -150,6 +150,8 @@ export interface UpdateInfo {
 	body: string;
 	newer: boolean;
 	dismissed: boolean;
+	/** False for builds that cannot replace themselves (e.g. built from source). */
+	installable: boolean;
 }
 
 export const api = {
@@ -195,6 +197,7 @@ export const api = {
 	startZipDownload: (items: Item[], destFile: string) => invoke<TransferEvent>('start_zip_download', { items, destFile }),
 	cancelTransfer: (id: string) => invoke<void>('cancel_transfer', { id }),
 	cancelAllTransfers: () => invoke<void>('cancel_all_transfers'),
+	activeTransfers: () => invoke<number>('active_transfers'),
 
 	listMultipart: (prefix = '') => invoke<MultipartInfo[]>('list_multipart', { prefix }),
 	abortMultipart: (key: string, uploadId: string) => invoke<void>('abort_multipart', { key, uploadId }),

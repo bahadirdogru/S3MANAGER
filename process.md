@@ -17,6 +17,15 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-11-30 — Otomatik güncelleme
+
+- **Ne:** `tauri-plugin-updater` + `tauri-plugin-process`; bildirimde ve Ayarlar → Hakkında'da “Güncelle”. Aktif transferler onayla iptal edilip multipart temizliği beklenir. Kaynaktan derlenen sürümler yalnızca sayfaya yönlendirir.
+- **Release:** taslak release → imzalı derleme (`tauri.release.conf.json`) → `latest.json` platform denetimi → yayın.
+- **Test:** Linux AppImage ile headless uçtan uca: değiştirilmiş paket reddedildi; geçerli paket kurulup uygulama 1.1.0 → 1.1.1 olarak yeniden başladı. deb/rpm imzaları üretildi; deb/rpm kurulumu, Windows ve macOS denenmedi.
+- **Dosyalar:** `src-tauri/{Cargo.toml,tauri.conf.json,tauri.release.conf.json,capabilities/default.json}`, `src-tauri/src/{lib,commands}.rs`, `src/lib/stores/updater.svelte.ts`, `session.svelte.ts`, `SettingsDialog.svelte`, `.github/workflows/release.yml`
+
+---
+
 ## 2026-11-30 — v1.1.0 sürümü
 
 - **Ne:** Aşağıdaki 2026-11-30 değişiklikleri v1.1.0 olarak yayınlandı. Sürüm üç dosyada güncellendi, `release-notes/v1.1.0.md` eklendi, sitedeki sürüm rozeti ve indirme dosya adları güncellendi.

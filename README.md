@@ -87,6 +87,7 @@ This project is developed by [Bahadır Doğru](https://bahadirdogru.com) under t
 - WhatsApp-inspired dark/light theme
 - Transfer panel with speed and progress
 - Toast notifications, keyboard shortcuts
+- Signed in-app updates
 - Details: [UI.md](UI.md)
 
 </td>
@@ -115,6 +116,10 @@ Download the file for your platform from [Releases](https://github.com/bahadirdo
 Minimum macOS is **10.15 Catalina** (Tauri/WKWebView). Linux needs WebKitGTK 4.1 (preinstalled on current GNOME/KDE distributions).
 
 > **Note:** Binaries are not code-signed; Windows SmartScreen / macOS Gatekeeper may show warnings.
+
+### Updates
+
+The app checks for a new release on launch (and from **Settings → About**). **Update** downloads the package, verifies its signature, installs it and restarts the app; running transfers are cancelled only after you confirm. This works for installs from v1.1.0 on; earlier versions need one manual download. On Linux, `.deb` and `.rpm` installs ask for the administrator password. Builds from source only link to the release page.
 
 ### From source
 
@@ -201,7 +206,7 @@ Right-click → **Properties** (or Enter / double-click on a file): edit Content
 | Appearance | Dark / light theme |
 | Log | Last lines of `~/.s3manager/app.log` |
 | Maintenance | List / abort incomplete multipart uploads |
-| About | Version, update check (GitHub Releases), links |
+| About | Version, update check and install, links |
 
 ### Keyboard shortcuts
 
@@ -228,7 +233,6 @@ Contributions and suggestions are welcome via [Issues](https://github.com/bahadi
 |---------|-------------|--------|
 | **Credential security** | OS keyring instead of plain-text `config.ini` | Planned |
 | **Presigned upload URL** | `PutObject` presigned sharing | Planned |
-| **Auto-updater** | Tauri updater plugin with signed bundles | Planned |
 
 ### Mid term — productivity and management
 
@@ -250,7 +254,7 @@ Requires a separate **DO API token** (Spaces keys do not work).
 
 ### Completed
 
-- **v1.1.0** — Connection profiles, bucket management and policy editor, ZIP download, file list export, version history, anonymous and IAM authentication, server-side encryption, public link template, virtualised file list
+- **v1.1.0** — Connection profiles, bucket management and policy editor, ZIP download, file list export, version history, anonymous and IAM authentication, server-side encryption, public link template, virtualised file list, signed auto-updates
 - **v1.0.0** — Rewrite in Tauri 2 (Rust + SvelteKit/TypeScript + shadcn-svelte); any S3-compatible endpoint; ACL preserved on copy/move/metadata edits; public URL display; cancel aborts multipart uploads
 - **v0.0.7+** — Object properties, incomplete multipart management, bulk delete, rename/move/copy, prefix search, drag-and-drop, transfer history, preview panel
 
@@ -296,7 +300,9 @@ git tag v1.1.0
 git push origin main v1.1.0
 ```
 
-The `Release` workflow builds Windows, macOS (arm64 + x86_64) and Linux bundles with `tauri-action` and publishes a GitHub Release with the notes file as its body.
+The `Release` workflow creates a draft release from the notes file, builds and signs Windows, macOS (arm64 + x86_64) and Linux bundles with `tauri-action`, checks that `latest.json` (the updater manifest) lists every platform, and only then publishes. If that check fails the release stays a draft.
+
+Signing needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the matching public key is in `src-tauri/tauri.conf.json`. **Keep a backup of the private key and password.** Installed apps accept only updates signed with it, so losing it means every user has to reinstall by hand. Local and CI builds do not need the key.
 
 ## Logging and configuration
 

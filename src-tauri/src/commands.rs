@@ -377,6 +377,8 @@ pub struct UpdateInfo {
     body: String,
     newer: bool,
     dismissed: bool,
+    /// Only packaged builds know how to replace themselves.
+    installable: bool,
 }
 
 #[tauri::command]
@@ -407,6 +409,7 @@ pub async fn check_update(state: S<'_>) -> AppResult<UpdateInfo> {
             .map(String::from)
             .unwrap_or_else(|| format!("https://github.com/{GITHUB_REPO}/releases/latest")),
         body: resp["body"].as_str().unwrap_or_default().trim().to_string(),
+        installable: tauri::utils::platform::bundle_type().is_some(),
         current: current.to_string(),
         latest,
         newer,

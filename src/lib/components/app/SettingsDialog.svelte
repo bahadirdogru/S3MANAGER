@@ -9,6 +9,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as actions from '#lib/actions.js';
 	import { api, errorText, type MultipartInfo, type UpdateInfo, type UploadMetadataSettings } from '#lib/api.js';
@@ -16,6 +17,7 @@
 	import { dialogs } from '#lib/stores/dialogs.svelte.js';
 	import { session } from '#lib/stores/session.svelte.js';
 	import { ui } from '#lib/stores/ui.svelte.js';
+	import { updater } from '#lib/stores/updater.svelte.js';
 
 	// ---- metadata tab
 	let meta = $state<UploadMetadataSettings | null>(null);
@@ -293,11 +295,27 @@
 						<p class="font-medium">Yeni sürüm: v{update.latest}</p>
 						{#if update.body}<pre class="text-muted-foreground max-h-40 overflow-auto text-xs whitespace-pre-wrap">{update.body}</pre>{/if}
 						<div class="flex gap-2">
-							<Button size="sm" onclick={() => update && openUrl(update.url)}>İndir</Button>
-							<Button size="sm" variant="ghost" onclick={() => update && api.dismissUpdate(update.latest).then(() => (update = null))}>
+							{#if update.installable}
+								<Button size="sm" disabled={updater.phase !== 'idle'} onclick={() => update && updater.install(update)}>
+									{#if updater.phase !== 'idle'}<Loader2Icon class="animate-spin" />{/if}
+									Güncelle ve yeniden başlat
+								</Button>
+							{/if}
+							<Button size="sm" variant={update.installable ? 'ghost' : 'default'} onclick={() => update && openUrl(update.url)}>
+								{update.installable ? 'Sayfayı aç' : 'İndir'}
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								disabled={updater.phase !== 'idle'}
+								onclick={() => update && api.dismissUpdate(update.latest).then(() => (update = null))}
+							>
 								Bu sürümü atla
 							</Button>
 						</div>
+						{#if updater.phase === 'downloading' && updater.percent !== null}
+							<Progress value={updater.percent} class="h-1.5" />
+						{/if}
 					</div>
 				{/if}
 			</Tabs.Content>

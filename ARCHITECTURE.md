@@ -119,6 +119,16 @@ SvelteKit `adapter-static` ile SPA olarak derlenir (`ssr = false`), Tauri bunu `
 2. `UploadDialog` listeyi ve üzerine yazılacakları gösterir → `start_upload(requests, acl)` → ilk `queued` olayları döner.
 3. `transfer` olayları `transfers.map`'i günceller; `done` olan yükleme mevcut klasördeyse liste 600 ms debounce ile yenilenir.
 
+## Güncelleme
+
+```
+açılış / Ayarlar → check_update (GitHub API: yeni sürüm var mı, atlandı mı)
+   └─ Güncelle → plugin-updater: latest.json → paketi indir → imzayı doğrula (gömülü açık anahtar)
+        → aktif transfer varsa onay → iptal et, multipart temizliğini bekle → kur → yeniden başlat
+```
+
+Paket türü bilinmeyen (kaynaktan derlenmiş) sürümlerde yalnızca release sayfası açılır. `latest.json` release workflow'unda üretilir; her platform ve kurulum türü (nsis, msi, appimage, deb, rpm, macOS) ayrı imzalıdır.
+
 ## Yapılandırma ve günlük
 
 - `~/.s3manager/config.ini` — Python sürümüyle aynı dosya ve bölümler. `[digitalocean]` açılışta bağlanılan bağlantıdır; kayıtlı profiller `[profile:<ad>]` bölümlerindedir. Yalnızca `[digitalocean]` olan eski kurulum, bucket adlı tek profil olarak görünür. Bağlantı alanları: `auth`, `path_style`, `sse`, `sse_key`, `public_url`. Gizli bilgiler düz metindir.

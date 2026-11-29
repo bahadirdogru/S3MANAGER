@@ -43,3 +43,5 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 bytes = "1.12.2"
 aws-config = "1.8.13"
 md-5 = "0.11.0"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"

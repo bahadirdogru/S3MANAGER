@@ -3,6 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { toast } from 'svelte-sonner';
 import { api, errorText, type Credentials, type Profile } from '#lib/api.js';
 import { explorer } from './explorer.svelte.js';
+import { updater } from './updater.svelte.js';
 
 /** Connection + app-wide state. */
 class Session {
@@ -52,7 +53,9 @@ class Session {
 			toast.info(`Yeni sürüm mevcut: v${u.latest}`, {
 				description: `Kullandığınız sürüm: v${u.current}`,
 				duration: 15_000,
-				action: { label: 'İndir', onClick: () => void openUrl(u.url) },
+				action: u.installable
+					? { label: 'Güncelle', onClick: () => void updater.install(u) }
+					: { label: 'İndir', onClick: () => void openUrl(u.url) },
 				cancel: { label: 'Atla', onClick: () => void api.dismissUpdate(u.latest) }
 			});
 		} catch {

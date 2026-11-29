@@ -40,7 +40,7 @@ S3MANAGER/
 │       ├── api.ts           # invoke() sarmalayıcıları + tipler (Rust struct'larının aynası)
 │       ├── actions.ts       # kullanıcı işlemleri
 │       ├── format.ts        # boyut/tarih, uniqueCopyName, toPrefix, DO_REGIONS
-│       ├── stores/          # explorer, transfers, session, dialogs, ui (*.svelte.ts, runes)
+│       ├── stores/          # explorer, transfers, session, dialogs, ui, updater (*.svelte.ts, runes)
 │       └── components/
 │           ├── app/         # Explorer, FileTable, PreviewPanel, TransferPanel, LoginView, *Dialog, DialogHost
 │           └── ui/          # shadcn-svelte üretimi — elle düzenleme
@@ -74,7 +74,8 @@ S3MANAGER/
 17. **Anonim bağlantı:** ACL okunmaz (`explorer.skipAcls`), imzalı link yerine `public_url`.
 18. **Bağlantı değişimi:** Explorer açıkken profil/bucket değişebilir (`ui.busy` kilidi altında). Bucket'a bağlı yeni frontend durumu değişimde sıfırlanmalı.
 19. **Diyalog sırası:** `DialogHost` `Explorer.svelte` altında en sonda kalır; yoksa onaylar özellik diyaloğunun arkasında açılır.
-20. **Dökümantasyon:** README (EN), readmetr (TR), UI, ARCHITECTURE, LLM, process.md — yeni üst düzey md oluşturma. Changelog yalnızca `process.md`.
+20. **Güncelleyici:** akış `lib/stores/updater.svelte.ts` (indir → onay → transferleri durdur → kur → yeniden başlat). `check_update` bildirim ve “bu sürümü atla” içindir; kurulum `tauri-plugin-updater` ile. `plugins.updater.pubkey` değiştirilirse kurulu uygulamalar güncelleme alamaz. `createUpdaterArtifacts` yalnızca `tauri.release.conf.json` içindedir.
+21. **Dökümantasyon:** README (EN), readmetr (TR), UI, ARCHITECTURE, LLM, process.md — yeni üst düzey md oluşturma. Changelog yalnızca `process.md`.
 
 ## Komutlar (`commands.rs`)
 
@@ -103,4 +104,4 @@ Olay: `transfer` → `TransferEvent { id, direction, name, remoteKey, localPath,
 
 ## Release
 
-Üç dosyada sürümü güncelle → `release-notes/vX.Y.Z.md` → commit → `git tag vX.Y.Z && git push origin main vX.Y.Z`. `release.yml` tauri-action ile Windows (nsis + msi; MSI dili `tr-TR`, çünkü WiX 1252 kod sayfası LICENSE içindeki ı/ğ harflerini taşıyamıyor), macOS arm64 + x86_64 (dmg), Linux (AppImage, deb, rpm) üretir.
+Üç dosyada sürümü güncelle → `release-notes/vX.Y.Z.md` → commit → `git push origin main`, CI yeşil olunca `git tag vX.Y.Z && git push origin vX.Y.Z`. Taslak release → imzalı derleme → `latest.json` denetimi → yayın. Secret’lar: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. `release.yml` tauri-action ile Windows (nsis + msi; MSI dili `tr-TR`, çünkü WiX 1252 kod sayfası LICENSE içindeki ı/ğ harflerini taşıyamıyor), macOS arm64 + x86_64 (dmg), Linux (AppImage, deb, rpm) üretir.

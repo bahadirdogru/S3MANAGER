@@ -85,6 +85,7 @@ Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** a
 - WhatsApp esinli koyu/açık tema
 - Hız ve ilerleme gösteren transfer paneli
 - Bildirimler (toast), klavye kısayolları
+- İmzalı, uygulama içi güncelleme
 - Ayrıntılar: [UI.md](UI.md)
 
 </td>
@@ -111,6 +112,10 @@ Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** a
 Minimum macOS **10.15 Catalina**'dır (Tauri/WKWebView). Linux'ta WebKitGTK 4.1 gerekir (güncel GNOME/KDE dağıtımlarında kuruludur).
 
 > **Not:** Binary'ler kod imzalı değildir; Windows SmartScreen / macOS Gatekeeper uyarı verebilir.
+
+### Güncellemeler
+
+Uygulama açılışta (ve **Ayarlar → Hakkında**'dan) yeni sürümü denetler. **Güncelle** paketi indirir, imzasını doğrular, kurar ve uygulamayı yeniden başlatır; süren transferler yalnızca onayınızla iptal edilir. v1.1.0 ve sonrasında çalışır; daha eski sürümlerde bir kez elle indirmek gerekir. Linux'ta `.deb` ve `.rpm` kurulumları yönetici parolası ister. Kaynaktan derlenen sürümler yalnızca release sayfasına yönlendirir.
 
 ### Kaynak koddan
 
@@ -197,7 +202,7 @@ Sağ tık → **Özellikler** (veya dosyada Enter / çift tık): Content-Type, C
 | Görünüm | Koyu / açık tema |
 | Günlük | `~/.s3manager/app.log` son satırları |
 | Bakım | Yarım multipart yüklemeleri listele / iptal et |
-| Hakkında | Sürüm, güncelleme kontrolü (GitHub Releases), bağlantılar |
+| Hakkında | Sürüm, güncelleme denetimi ve kurulumu, bağlantılar |
 
 ### Klavye kısayolları
 
@@ -250,7 +255,9 @@ git tag v1.1.0
 git push origin main v1.1.0
 ```
 
-`Release` workflow'u `tauri-action` ile Windows, macOS (arm64 + x86_64) ve Linux paketlerini üretir ve notlar dosyasını gövde olarak kullanan bir GitHub Release yayınlar.
+`Release` workflow'u notlar dosyasından taslak release açar, `tauri-action` ile Windows, macOS (arm64 + x86_64) ve Linux paketlerini derleyip imzalar, `latest.json` (güncelleme listesi) içinde tüm platformların bulunduğunu denetler ve ancak ondan sonra yayınlar. Denetim geçmezse release taslak kalır.
+
+İmzalama için `TAURI_SIGNING_PRIVATE_KEY` ve `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` depo secret'ları gerekir; eşleşen açık anahtar `src-tauri/tauri.conf.json` içindedir. **Özel anahtarı ve parolasını yedekleyin.** Kurulu uygulamalar yalnızca bu anahtarla imzalanmış güncellemeyi kabul eder; kaybolursa herkesin elle yeniden kurması gerekir. Yerel ve CI derlemeleri anahtar istemez.
 
 ## Günlük ve yapılandırma
 

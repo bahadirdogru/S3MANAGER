@@ -12,7 +12,37 @@ env:
   LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf
 
 jobs:
-  release:
+  # One draft, created up front, so the parallel builds cannot create duplicates.
+  # It stays a draft (invisible to the updater) until every platform is in place.
+  create-release:
+    runs-on: ubuntu-22.04
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have=$(jq -r .version src-tauri/tauri.conf.json)
+          [ "$want" = "$have" ] || { echo "::error::tag $GITHUB_REF_NAME, tauri.conf.json $have"; exit 1; }
+      - name: Draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq ".[] | select(.draft and .tag_name == \"$GITHUB_REF_NAME\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            notes="release-notes/$GITHUB_REF_NAME.md"
+            [ -f "$notes" ] || { echo "S3MANAGER $GITHUB_REF_NAME" > /tmp/notes.md; notes=/tmp/notes.md; }
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$GITHUB_REF_NAME" -f name="S3MANAGER $GITHUB_REF_NAME" \
+              -F body=@"$notes" -F draft=true --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +73,7 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
       - run: pnpm install --frozen-lockfile
+      # Shown by the in-app updater (latest.json "notes").
       - name: Release notes
         shell: bash
         run: |
@@ -57,10 +88,37 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          releaseId: ${{ needs.create-release.outputs.id }}
           tagName: ${{ github.ref_name }}
-          releaseName: S3MANAGER ${{ github.ref_name }}
           releaseBody: ${{ env.RELEASE_BODY }}
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
+
+  publish:
+    needs: [create-release, build]
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_ID: ${{ needs.create-release.outputs.id }}
+    steps:
+      # Parallel builds merge into one latest.json; make sure none got lost.
+      - name: Verify updater manifest
+        run: |
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | select(.name == "latest.json") | .id')
+          [ -n "$asset" ] || { echo "::error::latest.json is missing"; exit 1; }
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
+          jq -r '.platforms | keys[]' latest.json
+          missing=0
+          for p in darwin-aarch64 darwin-x86_64 windows-x86_64-nsis windows-x86_64-msi \
+                   linux-x86_64-appimage linux-x86_64-deb linux-x86_64-rpm; do
+            jq -e --arg p "$p" '.platforms[$p] | .url and .signature' latest.json > /dev/null \
+              || { echo "::error::latest.json lacks $p"; missing=1; }
+          done
+          [ "$(jq -r .version latest.json)" = "${GITHUB_REF_NAME#v}" ] || { echo "::error::wrong version"; missing=1; }
+          exit $missing
+      - name: Publish
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true

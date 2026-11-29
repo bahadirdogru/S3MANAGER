@@ -27,6 +27,13 @@
       "devCsp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ3OUU4MUYyRjA2QzJDRjYKUldUMkxHenc4b0dlUjN3eGx1NGNsZ2YwZ1VxTStFQmo2N0VKSzY5Q3BiUzVHeG5Eajc4ditHK3UK",
+      "endpoints": ["https://github.com/bahadirdogru/S3MANAGER/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
