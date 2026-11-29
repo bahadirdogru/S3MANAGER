@@ -1,9 +1,16 @@
+mod buckets;
 mod commands;
 mod config;
+// Defines macros, so it comes before the modules that use them.
+#[macro_use]
+mod encryption;
+#[cfg(test)]
+mod encryption_live;
 mod error;
 mod metadata;
 mod s3;
 mod transfers;
+mod versions;
 
 use tauri::Manager;
 use tauri_plugin_log::{Target, TargetKind};
@@ -38,11 +45,19 @@ pub fn run() {
             commands::default_endpoint,
             commands::connect,
             commands::disconnect,
+            commands::delete_profile,
+            commands::list_buckets,
+            commands::create_bucket,
+            commands::delete_bucket,
+            commands::get_bucket_policy,
+            commands::put_bucket_policy,
             commands::ping,
             commands::list_page,
             commands::get_acls,
             commands::set_acl,
             commands::object_info,
+            commands::list_versions,
+            commands::download_version,
             commands::update_metadata,
             commands::preview,
             commands::create_folder,
@@ -51,9 +66,12 @@ pub fn run() {
             commands::move_item,
             commands::rename_item,
             commands::share_link,
+            commands::export_list,
+            commands::public_url,
             commands::expand_upload,
             commands::start_upload,
             commands::start_download,
+            commands::start_zip_download,
             commands::cancel_transfer,
             commands::cancel_all_transfers,
             commands::active_transfers,

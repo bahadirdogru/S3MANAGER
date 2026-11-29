@@ -26,13 +26,16 @@
 	let contentDisposition = $state('');
 	let isPublic = $state(false);
 	let meta = $state<{ k: string; v: string }[]>([]);
+	let publicUrl = $state('');
 
 	$effect(() => {
 		const item = ui.properties;
 		info = null;
 		error = null;
+		publicUrl = '';
 		if (!item) return;
 		loading = true;
+		void api.publicUrl(item.path).then((u) => ui.properties === item && (publicUrl = u));
 		api
 			.objectInfo(item.path)
 			.then((r) => {
@@ -59,14 +62,6 @@
 				JSON.stringify(metaRecord) !== JSON.stringify(info.metadata))
 	);
 	const aclDirty = $derived(!!info && isPublic !== (info.acl === 'public-read'));
-
-	const publicUrl = $derived.by(() => {
-		const c = session.credentials;
-		if (!c || !info) return '';
-		const u = new URL(c.endpoint);
-		const key = info.key.split('/').map(encodeURIComponent).join('/');
-		return c.pathStyle ? `${u.origin}/${c.bucket}/${key}` : `${u.protocol}//${c.bucket}.${u.host}/${key}`;
-	});
 
 	async function save() {
 		if (!info) return;
@@ -106,17 +101,22 @@
 				<span>Boyut</span><span class="text-foreground">{formatSize(info.contentLength)} ({info.contentLength.toLocaleString('tr-TR')} bayt)</span>
 				<span>Değiştirilme</span><span class="text-foreground">{formatDate(info.lastModified)}</span>
 				<span>ETag</span><span class="text-foreground font-mono break-all">{info.etag}</span>
+				{#if info.encryption}<span>Şifreleme</span><span class="text-foreground">{info.encryption}</span>{/if}
 			</div>
 
 			<div class="grid gap-3">
-				<label class="flex items-center justify-between rounded-md border p-3 text-sm">
-					<span>
-						Herkese açık (public-read)
-						<span class="text-muted-foreground block text-xs">Kapalıyken yalnızca imzalı linkle erişilebilir.</span>
-					</span>
-					<Switch bind:checked={isPublic} />
-				</label>
-				{#if info.acl === 'public-read'}
+				<!-- Anonymous requests may not read or change ACLs. -->
+				{#if session.credentials?.auth !== 'anonymous'}
+					<label class="flex items-center justify-between rounded-md border p-3 text-sm">
+						<span>
+							Herkese açık (public-read)
+							<span class="text-muted-foreground block text-xs">Kapalıyken yalnızca imzalı linkle erişilebilir.</span>
+						</span>
+						<Switch bind:checked={isPublic} />
+					</label>
+				{/if}
+				<!-- A CDN or an anonymous bucket serves objects whatever their ACL says. -->
+				{#if info.acl === 'public-read' || session.credentials?.publicUrl || session.credentials?.auth === 'anonymous'}
 					<div class="flex items-center gap-2">
 						<Input readonly value={publicUrl} class="h-8 font-mono text-xs" />
 						<Button size="icon-sm" variant="outline" title="Kopyala" onclick={() => writeText(publicUrl).then(() => toast.success('Kopyalandı'))}>

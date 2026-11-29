@@ -78,7 +78,7 @@ Tailwind sınıfları: `bg-background`, `bg-card`, `bg-muted/40`, `text-muted-fo
 - Pencere: 1280×820 varsayılan, en az 900×560.
 - Önizleme paneli genişliği `autoSaveId="s3m-main"` ile hatırlanır.
 - Araç çubuğu düğmeleri `variant="ghost" size="sm"`, etiket `xl` genişlikten itibaren görünür, her düğmede tooltip + kısayol.
-- Tablo satırı `h-8`; `content-visibility: auto` ile binlerce satırda bile hızlı.
+- Tablo satırı sabit 32 px (`ROW`); sanal liste yalnızca görünen satırları çizer. Satır yüksekliği değişirse `ROW` ile birlikte değişir.
 
 ## Bileşen kuralları
 
@@ -86,7 +86,8 @@ Tailwind sınıfları: `bg-background`, `bg-card`, `bg-muted/40`, `text-muted-fo
 |-------|---------|
 | Basit metin girişi (yeni klasör, yeniden adlandır, hedef klasör) | `dialogs.prompt()` → `DialogHost` |
 | Onay (silme, bağlantıyı kesme, multipart iptal) | `dialogs.confirm({ destructive: true })` → `AlertDialog` |
-| Özellik diyaloğu | `Dialog.Root` + `ui` store durumu (`UploadDialog`, `ShareDialog`, `PropertiesDialog`, `SettingsDialog`) |
+| Özellik diyaloğu | `Dialog.Root` + `ui` store durumu (`UploadDialog`, `ShareDialog`, `PropertiesDialog`, `SettingsDialog`, `BucketsDialog`, `VersionsDialog`) |
+| Bağlantı değiştirme | `ConnectionSwitcher` (`DropdownMenu`, araç çubuğunda bucket adı) |
 | Kısa geri bildirim | `toast.success / error / info / warning`; uzun işlemde `toast.loading` + aynı `id` ile güncelle |
 | Satır menüsü | `ContextMenu` (FileTable) — seçim yoksa yalnızca klasör işlemleri |
 | İlerleme | `Progress` (`h-1.5`) |

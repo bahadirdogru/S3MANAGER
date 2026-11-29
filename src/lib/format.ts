@@ -56,3 +56,14 @@ export function parentPrefix(prefix: string): string {
 }
 
 export const DO_REGIONS = ['nyc3', 'sfo3', 'sgp1', 'ams3', 'fra1', 'blr1', 'syd1', 'lon1', 'tor1', 'atl1'] as const;
+
+export const BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+export const BUCKET_NAME_HINT = 'Bucket adı 3-63 karakter; küçük harf, rakam, nokta ve tire içerebilir';
+
+/** `photo.jpg` + `abc12345…` → `photo (abc12345).jpg` */
+export function versionFileName(name: string, versionId: string): string {
+	const i = name.lastIndexOf('.');
+	const [base, ext] = i > 0 ? [name.slice(0, i), name.slice(i)] : [name, ''];
+	const tag = versionId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || 'sürüm';
+	return `${base} (${tag})${ext}`;
+}

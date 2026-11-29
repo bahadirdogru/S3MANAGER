@@ -5,10 +5,12 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import * as actions from '#lib/actions.js';
 	import { api, errorText, type MultipartInfo, type UpdateInfo, type UploadMetadataSettings } from '#lib/api.js';
 	import { formatDate } from '#lib/format.js';
 	import { dialogs } from '#lib/stores/dialogs.svelte.js';
@@ -47,6 +49,12 @@
 		if (!ui.settings) return;
 		if (ui.settingsTab === 'log') void loadLog();
 		if (ui.settingsTab === 'maintenance' && uploads === null) void loadUploads();
+	});
+
+	// Switching connections keeps this dialog mounted; drop the old bucket's list.
+	$effect(() => {
+		void session.credentials;
+		uploads = null;
 	});
 
 	async function saveMeta() {
@@ -144,18 +152,47 @@
 						<span class="text-muted-foreground">Bölge</span><span>{session.credentials.region}</span>
 						<span class="text-muted-foreground">Endpoint</span><span>{session.credentials.endpoint}</span>
 						<span class="text-muted-foreground">Adresleme</span><span>{session.credentials.pathStyle ? 'Path-style' : 'Virtual-host'}</span>
-						<span class="text-muted-foreground">Access key</span><span class="font-mono">{session.credentials.key.slice(0, 6)}…</span>
+						{#if session.credentials.auth === 'keys'}
+							<span class="text-muted-foreground">Access key</span><span class="font-mono">{session.credentials.key.slice(0, 6)}…</span>
+						{:else}
+							<span class="text-muted-foreground">Kimlik</span>
+							<span>{session.credentials.auth === 'iam' ? 'AWS kimlik zinciri' : 'Anonim'}</span>
+						{/if}
+						{#if session.credentials.sse !== 'none'}
+							<span class="text-muted-foreground">Şifreleme</span>
+							<span>{{ s3: 'SSE-S3', kms: 'SSE-KMS', customer: 'SSE-C' }[session.credentials.sse]}</span>
+						{/if}
+						{#if session.credentials.publicUrl}
+							<span class="text-muted-foreground">Public link</span><span class="break-all">{session.credentials.publicUrl}</span>
+						{/if}
 						<span class="text-muted-foreground">Ayar dosyası</span><span class="font-mono text-xs">{session.configDir}/config.ini</span>
 					</div>
 					<div class="flex gap-2">
-						<Button
-							variant="outline"
-							onclick={async () => {
-								ui.settings = false;
-								await session.disconnect();
-							}}>Bağlantıyı değiştir</Button
-						>
+						<Button variant="outline" onclick={() => void actions.disconnect({ newProfile: true })}>Yeni bağlantı</Button>
 						<Button variant="ghost" onclick={() => revealItemInDir(`${session.configDir}/config.ini`)}>Klasörü aç</Button>
+					</div>
+				{/if}
+				{#if session.profiles.length}
+					<div class="grid gap-1.5">
+						<span class="text-sm font-medium">Kayıtlı profiller</span>
+						<div class="max-h-40 overflow-auto rounded-md border">
+							{#each session.profiles as p (p.name)}
+								<div class="hover:bg-muted/50 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-1.5 text-xs">
+									<span class="truncate" title="{p.credentials.bucket} @ {p.credentials.endpoint}">
+										<span class="text-sm">{p.name}</span>
+										<span class="text-muted-foreground">· {p.credentials.bucket}</span>
+									</span>
+									{#if p.name === session.profile}
+										<Badge variant="secondary">Bağlı</Badge>
+									{:else}
+										<Button size="xs" variant="ghost" disabled={!!ui.busy} onclick={() => void actions.switchProfile(p)}>
+											Bağlan
+										</Button>
+									{/if}
+									<Button size="xs" variant="ghost" onclick={() => void actions.deleteProfile(p.name)}>Sil</Button>
+								</div>
+							{/each}
+						</div>
 					</div>
 				{/if}
 			</Tabs.Content>

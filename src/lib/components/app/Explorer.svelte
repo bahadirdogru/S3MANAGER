@@ -11,6 +11,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import FileDownIcon from '@lucide/svelte/icons/file-down';
 	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -22,7 +23,6 @@
 	import * as actions from '#lib/actions.js';
 	import { explorer } from '#lib/stores/explorer.svelte.js';
 	import { session } from '#lib/stores/session.svelte.js';
-	import { transfers } from '#lib/stores/transfers.svelte.js';
 	import { dialogs } from '#lib/stores/dialogs.svelte.js';
 	import { ui } from '#lib/stores/ui.svelte.js';
 	import FileTable from './FileTable.svelte';
@@ -34,7 +34,10 @@
 	import ShareDialog from './ShareDialog.svelte';
 	import PropertiesDialog from './PropertiesDialog.svelte';
 	import SettingsDialog from './SettingsDialog.svelte';
+	import BucketsDialog from './BucketsDialog.svelte';
+	import VersionsDialog from './VersionsDialog.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
+	import ConnectionSwitcher from './ConnectionSwitcher.svelte';
 
 	let searchInput = $state('');
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +79,7 @@
 	}
 
 	const anyDialog = $derived(
-		!!dialogs.current || !!ui.upload || !!ui.share || !!ui.properties || ui.settings
+		!!dialogs.current || !!ui.upload || !!ui.share || !!ui.properties || ui.settings || ui.buckets || !!ui.versions
 	);
 
 	function onKeydown(e: KeyboardEvent) {
@@ -124,14 +127,9 @@
 <div class="flex h-full flex-col">
 	<!-- Toolbar -->
 	<header class="bg-card flex h-12 shrink-0 items-center gap-1 border-b px-2">
-		<div class="flex items-center gap-2 pr-2 pl-1">
+		<div class="flex items-center gap-1 pr-1 pl-1">
 			<ConnectionIndicator />
-			<div class="leading-tight">
-				<div class="max-w-40 truncate text-sm font-semibold">{session.credentials?.bucket}</div>
-				<div class="text-muted-foreground max-w-40 truncate text-[11px]">
-					{session.credentials?.endpoint.replace(/^https?:\/\//, '')}
-				</div>
-			</div>
+			<ConnectionSwitcher />
 		</div>
 		<Separator orientation="vertical" class="mx-1 h-6" />
 		{@render tool('Dosya Yükle', 'Ctrl+U', UploadIcon, actions.pickUploadFiles)}
@@ -176,19 +174,7 @@
 			variant="ghost"
 			size="icon-sm"
 			title="Bağlantıyı kes"
-			onclick={async () => {
-				if (
-					transfers.active.length &&
-					!(await dialogs.confirm({
-						title: 'Bağlantı kesilsin mi?',
-						description: `${transfers.active.length} aktif transfer iptal edilecek.`,
-						confirmText: 'Bağlantıyı kes',
-						destructive: true
-					}))
-				)
-					return;
-				await session.disconnect();
-			}}
+			onclick={() => void actions.disconnect()}
 		>
 			<LogOutIcon />
 		</Button>
@@ -221,6 +207,9 @@
 				{/each}
 			</Breadcrumb.List>
 		</Breadcrumb.Root>
+		<Button variant="ghost" size="icon-sm" title="Bu klasörün dosya listesini indir (.txt)" onclick={() => void actions.exportList()}>
+			<FileDownIcon />
+		</Button>
 	</div>
 
 	<!-- Content -->
@@ -258,8 +247,11 @@
 	</footer>
 </div>
 
-<DialogHost />
 <UploadDialog />
 <ShareDialog />
 <PropertiesDialog />
 <SettingsDialog />
+<BucketsDialog />
+<VersionsDialog />
+<!-- Last, so its confirmations stack above the feature dialogs that open them. -->
+<DialogHost />

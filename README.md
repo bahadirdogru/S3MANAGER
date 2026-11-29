@@ -48,17 +48,19 @@ This project is developed by [Bahadır Doğru](https://bahadirdogru.com) under t
 
 ### 📁 File Explorer
 - Breadcrumb navigation, back history
-- Paginated lazy loading (infinite scroll)
+- Paginated lazy loading (infinite scroll) with a virtualised list, smooth with tens of thousands of files
 - Column sorting, Ctrl/Shift multi-select
 - Copy / move / rename (F2, Ctrl+C/X)
 - Server-side prefix search
 - Right-panel preview (images, text)
+- Object version history, download any version
 - Lazy ACL badges for visible rows
 
 ### ⬆️ Upload
 - File and folder upload
 - Drag-and-drop onto the main window
 - Private / Public ACL
+- Optional server-side encryption (SSE-S3, SSE-KMS, SSE-C)
 - Automatic Content-Type, Content-Disposition, Cache-Control
 - Multipart (>16 MB) with per-part progress
 - Parallel uploads (max 3); cancel aborts the multipart upload
@@ -68,9 +70,17 @@ This project is developed by [Bahadır Doğru](https://bahadirdogru.com) under t
 
 ### ⬇️ Download & Share
 - Single / multi-file and folder download
+- Download a selection as one ZIP archive
+- Export a folder’s file list as a text file
 - Written to `.part`, renamed when complete
 - 3- or 7-day presigned URLs, copied to clipboard
-- Public URL for public-read objects
+- Public URL for public-read objects, with an optional CDN / custom-domain template
+
+### 🔌 Connections & Buckets
+- Multiple saved profiles, quick switching
+- Access keys, AWS credential chain (IAM) or anonymous access
+- List, create, delete and open buckets
+- View and edit bucket policies
 
 ### 🎨 Modern UI
 - Tauri 2 + SvelteKit + shadcn-svelte
@@ -117,15 +127,36 @@ pnpm install
 pnpm tauri dev
 ```
 
-On first run enter your access key, secret, region/endpoint and bucket. Credentials are saved to `~/.s3manager/config.ini` — the same file the Python version used, so existing settings keep working.
+On first run enter your region/endpoint, bucket and credentials. Credentials are saved to `~/.s3manager/config.ini` — the same file the Python version used, so existing settings keep working.
 
 ## Usage
 
 ### Connection
 
 1. Choose **DigitalOcean Spaces** (pick a region) or **Other S3-compatible** (endpoint, region, optional path-style addressing for MinIO and similar)
-2. Enter bucket, access key and secret → **Connect** (connection is validated with `HeadBucket`)
-3. With saved credentials the app connects automatically on launch
+2. Enter the bucket and choose how to authenticate:
+   - **Access key pair**
+   - **AWS credential chain** — environment, `~/.aws`, SSO, instance or container role. The identity is sent to the endpoint you enter, so use it only with endpoints you trust
+   - **Anonymous** — unsigned requests for public buckets; the region must match the bucket's
+3. **Connect** (validated with `HeadBucket`, or a one-item listing when anonymous)
+4. The last used connection opens automatically on launch
+
+### Profiles
+
+Remembered connections are saved as profiles (named after the bucket unless you choose a name). Click the bucket name in the toolbar to switch; running transfers continue on the connection they started on. Delete profiles in **Settings → Connection**.
+
+### Advanced connection options
+
+| Option | Effect |
+|--------|--------|
+| Encryption | Applied to everything the app uploads, copies or rewrites: bucket default, SSE-S3, SSE-KMS (optional key id) or SSE-C (your own 32-byte key, as 32 characters or base64; https only) |
+| Public link template | For a CDN or custom domain, e.g. `https://cdn.example.com/{key}`. `{key}` is required, `{bucket}` optional |
+
+With SSE-C, losing the key means losing the files, and share links cannot be created for encrypted objects. Secrets, including the SSE-C key, are stored as plain text in `config.ini`.
+
+### Buckets
+
+Toolbar bucket name → **Buckets…**: open a bucket (or type the name of one you cannot list), create one, delete an empty one, or edit its policy. Opening a bucket does not change saved profiles. Keys limited to a single bucket cannot list buckets.
 
 ### File explorer
 
@@ -145,9 +176,17 @@ Content-Type and Content-Disposition are set from the file extension (e.g. `.htm
 
 Select files/folders → **Download** → choose a destination folder. Folders are downloaded recursively. Finished downloads have a **Show in folder** button.
 
+Right-click → **Download as ZIP…** packs the selection into a single archive.
+
+**File list:** right-click a folder → **Dosya listesini indir (.txt)** (download file list), or use the button at the right end of the path bar for the open folder. The text file holds every file in the folder and its subfolders, one relative path per line.
+
+### Versions
+
+Right-click a file → **Versions…** lists its history (on buckets with versioning) and downloads any version. Files whose latest version is a delete marker do not appear in the file list.
+
 ### Share
 
-Right-click a file → **Share (3 days)** / **Share (7 days)**. The presigned link is copied to the clipboard automatically.
+Right-click a file → **Share (3 days)** / **Share (7 days)**. The presigned link is copied to the clipboard automatically. Anonymous connections copy the public address instead.
 
 ### Object properties
 
@@ -157,7 +196,7 @@ Right-click → **Properties** (or Enter / double-click on a file): edit Content
 
 | Tab | Function |
 |-----|----------|
-| Connection | Current bucket/region/endpoint; change connection |
+| Connection | Current connection; saved profiles; new connection |
 | Metadata | Content-Type / Disposition / Cache-Control rules |
 | Appearance | Dark / light theme |
 | Log | Last lines of `~/.s3manager/app.log` |
@@ -187,7 +226,6 @@ Contributions and suggestions are welcome via [Issues](https://github.com/bahadi
 
 | Feature | Description | Status |
 |---------|-------------|--------|
-| **Multiple connection profiles** | Save multiple bucket/endpoint entries; quick switching | Planned |
 | **Credential security** | OS keyring instead of plain-text `config.ini` | Planned |
 | **Presigned upload URL** | `PutObject` presigned sharing | Planned |
 | **Auto-updater** | Tauri updater plugin with signed bundles | Planned |
@@ -197,7 +235,7 @@ Contributions and suggestions are welcome via [Issues](https://github.com/bahadi
 | Feature | Description | Status |
 |---------|-------------|--------|
 | **Upload resume** | Resume interrupted multipart uploads | Planned |
-| **Bucket management** | CORS, lifecycle, versioning, policy, website | Planned |
+| **Bucket settings** | CORS, lifecycle, versioning, website | Planned |
 | **Object tagging** | `Get/PutObjectTagging` — DO compatibility needs testing | Planned |
 | **Large-object copy** | `UploadPartCopy` for objects > 5 GB | Planned |
 
@@ -212,6 +250,7 @@ Requires a separate **DO API token** (Spaces keys do not work).
 
 ### Completed
 
+- **v1.1.0** — Connection profiles, bucket management and policy editor, ZIP download, file list export, version history, anonymous and IAM authentication, server-side encryption, public link template, virtualised file list
 - **v1.0.0** — Rewrite in Tauri 2 (Rust + SvelteKit/TypeScript + shadcn-svelte); any S3-compatible endpoint; ACL preserved on copy/move/metadata edits; public URL display; cancel aborts multipart uploads
 - **v0.0.7+** — Object properties, incomplete multipart management, bulk delete, rename/move/copy, prefix search, drag-and-drop, transfer history, preview panel
 
@@ -219,7 +258,7 @@ Requires a separate **DO API token** (Spaces keys do not work).
 
 - Full IAM/STS management console
 - Glacier / deep archive storage class transitions
-- Server-side encryption (SSE-KMS) configuration wizard
+- KMS key management
 
 ## Development
 
@@ -244,6 +283,8 @@ S3M_IT_ENDPOINT=http://localhost:9000 S3M_IT_KEY=minioadmin S3M_IT_SECRET=minioa
 S3M_IT_BUCKET=s3m-test S3M_IT_PATH_STYLE=1 pnpm test:live
 ```
 
+SSE tests are skipped unless the endpoint supports them: set `S3M_IT_KMS_KEY` for SSE-S3/KMS (MinIO: start it with `MINIO_KMS_SECRET_KEY=<name>:<base64 of 32 bytes>` and pass `<name>`); SSE-C runs when the endpoint is `https` (trust a local CA with `SSL_CERT_FILE`). The credential-chain test needs `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` of the test endpoint.
+
 MinIO ignores canned ACLs; on Spaces or AWS also set `S3M_IT_ACL=1` to assert them. CI runs the same tests against MinIO before the build matrix.
 
 ### Release
@@ -251,8 +292,8 @@ MinIO ignores canned ACLs; on Spaces or AWS also set `S3M_IT_ACL=1` to assert th
 Set the same version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, add `release-notes/vX.Y.Z.md`, commit, then:
 
 ```bash
-git tag v1.0.0
-git push origin main v1.0.0
+git tag v1.1.0
+git push origin main v1.1.0
 ```
 
 The `Release` workflow builds Windows, macOS (arm64 + x86_64) and Linux bundles with `tauri-action` and publishes a GitHub Release with the notes file as its body.

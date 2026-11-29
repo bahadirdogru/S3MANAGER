@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FileImageIcon from '@lucide/svelte/icons/file-image';
@@ -20,6 +21,7 @@
 	import type { Item } from '#lib/api.js';
 	import { extensionOf, formatDate, formatSize } from '#lib/format.js';
 	import { explorer } from '#lib/stores/explorer.svelte.js';
+	import { session } from '#lib/stores/session.svelte.js';
 
 	const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp', 'avif']);
 	const CODE = new Set(['html', 'htm', 'css', 'js', 'mjs', 'ts', 'json', 'xml', 'py', 'rs', 'go', 'sh', 'yml', 'yaml', 'toml']);
@@ -40,31 +42,73 @@
 		return FileIcon;
 	}
 
-	// One shared observer: queue ACL lookups only for rows that scroll into view,
-	// and page in more results when the sentinel row appears. Created lazily so
-	// rows mounted before any effect runs are still observed. A null root still
-	// respects clipping by the scroll container.
-	let observer: IntersectionObserver | null = null;
-	function getObserver() {
-		observer ??= new IntersectionObserver(
-			(entries) => {
-				for (const e of entries) {
-					if (!e.isIntersecting) continue;
-					const el = e.target as HTMLElement;
-					if (el.dataset.sentinel) void explorer.loadMore();
-					else if (el.dataset.key) explorer.wantAcl(el.dataset.key);
-				}
-			},
-			{ rootMargin: '200px 0px' }
-		);
-		return observer;
-	}
-	$effect(() => () => observer?.disconnect());
+	// Virtual list: only the rows on screen (plus a margin) exist in the DOM, so a
+	// folder with tens of thousands of objects stays as light as a small one.
+	const ROW = 32;
+	const OVERSCAN = 10;
+	/** Ask for the next page while this many rows are still below the window. */
+	const PREFETCH = 100;
+	/** ACLs are requested once scrolling pauses, not for every row flying past. */
+	const ACL_SETTLE_MS = 150;
 
-	function observe(node: HTMLElement) {
-		getObserver().observe(node);
-		return { destroy: () => observer?.unobserve(node) };
+	let scroller = $state<HTMLDivElement | null>(null);
+	let scrollTop = $state(0);
+	let height = $state(0);
+
+	const rows = $derived(explorer.sorted);
+	const perScreen = $derived(Math.ceil(height / ROW) + 1);
+	// Clamped, because the list can shrink before the browser reports the new position.
+	const first = $derived(Math.max(0, Math.min(Math.floor(scrollTop / ROW), rows.length - perScreen)));
+	const start = $derived(Math.max(0, first - OVERSCAN));
+	const end = $derived(Math.min(rows.length, first + perScreen + OVERSCAN));
+	const visible = $derived(rows.slice(start, end));
+
+	function scrollTo(top: number) {
+		scrollTop = top;
+		if (scroller) scroller.scrollTop = top;
 	}
+
+	// A different folder or search starts at the top.
+	$effect(() => {
+		void explorer.prefix;
+		void explorer.search;
+		untrack(() => scrollTo(0));
+	});
+
+	// A new page can sort in above the rows on screen (folders, size or date order);
+	// move with them so the view does not jump.
+	let shown: { prefix: string; rows: Item[] } = { prefix: '', rows: [] };
+	$effect.pre(() => {
+		const next = rows;
+		untrack(() => {
+			const prev = shown;
+			shown = { prefix: explorer.prefix, rows: next };
+			if (!scrollTop || prev.prefix !== explorer.prefix || next.length <= prev.rows.length) return;
+			const top = Math.floor(scrollTop / ROW);
+			const anchor = prev.rows[top]?.path;
+			const moved = next.findIndex((r) => r.path === anchor) - top;
+			if (moved <= 0) return;
+			const target = scrollTop + moved * ROW;
+			// After the DOM update, once the list is tall enough to scroll there.
+			void tick().then(() => scrollTo(target));
+		});
+	});
+
+	$effect(() => {
+		const nearEnd = end >= rows.length - PREFETCH;
+		// Reading the flags re-runs this when a page lands; an error stops it.
+		const ready = !!explorer.nextToken && !explorer.loading && !explorer.loadingMore && !explorer.error;
+		if (nearEnd && ready) untrack(() => void explorer.loadMore());
+	});
+
+	$effect(() => {
+		const keys = rows
+			.slice(first, first + perScreen)
+			.filter((r) => r.kind === 'file')
+			.map((r) => r.path);
+		const timer = setTimeout(() => keys.forEach((k) => explorer.wantAcl(k)), ACL_SETTLE_MS);
+		return () => clearTimeout(timer);
+	});
 
 	function activate(item: Item) {
 		if (item.kind === 'folder') void explorer.open(item.path);
@@ -101,9 +145,14 @@
 
 	<ContextMenu.Root>
 		<ContextMenu.Trigger class="min-h-0 flex-1">
+			<!-- Native scroll anchoring would fight the spacer rows. -->
 			<div
-				class="h-full overflow-auto"
+				bind:this={scroller}
+				bind:clientHeight={height}
+				onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+				class="h-full overflow-auto [overflow-anchor:none]"
 				role="grid"
+				aria-rowcount={rows.length}
 				tabindex="-1"
 				oncontextmenu={(e) => {
 					if (!(e.target as HTMLElement).closest('[data-row]')) explorer.clearSelection();
@@ -135,18 +184,19 @@
 						</div>
 					</div>
 				{:else}
-					{#each explorer.sorted as item (item.path)}
+					<div style:height="{start * ROW}px"></div>
+					{#each visible as item, i (item.path)}
 						{@const Icon = iconFor(item)}
 						{@const selected = explorer.selected.has(item.path)}
 						{@const acl = explorer.acls.get(item.path)}
 						<div
 							data-row
-							data-key={item.kind === 'file' ? item.path : undefined}
-							use:observe
 							role="row"
+							aria-rowindex={start + i + 1}
 							tabindex="-1"
 							aria-selected={selected}
-							class="grid {columns} h-8 cursor-default items-center gap-3 px-3 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_2rem]
+							style:height="{ROW}px"
+							class="grid {columns} cursor-default items-center gap-3 px-3 text-sm
 								{selected ? 'bg-selected' : 'hover:bg-muted/60'}"
 							onclick={(e) => explorer.click(item, e)}
 							ondblclick={() => activate(item)}
@@ -167,6 +217,8 @@
 										<GlobeIcon class="text-warning size-3.5" /> Herkese açık
 									{:else if acl === 'private'}
 										<LockIcon class="size-3.5" /> Özel
+									{:else if session.credentials?.auth === 'anonymous'}
+										<span class="opacity-50">—</span>
 									{:else}
 										<span class="opacity-50">…</span>
 									{/if}
@@ -174,13 +226,11 @@
 							</span>
 						</div>
 					{/each}
+					<div style:height="{(rows.length - end) * ROW}px"></div>
 					{#if explorer.nextToken}
-						<!-- Re-mounted per page so it fires again if it is still on screen. -->
-						{#key explorer.nextToken}
-							<div data-sentinel="1" use:observe class="text-muted-foreground flex h-10 items-center justify-center gap-2 text-xs">
-								<Loader2Icon class="size-3.5 animate-spin" /> Daha fazla yükleniyor…
-							</div>
-						{/key}
+						<div class="text-muted-foreground flex h-10 items-center justify-center gap-2 text-xs">
+							<Loader2Icon class="size-3.5 animate-spin" /> Daha fazla yükleniyor…
+						</div>
 					{/if}
 				{/if}
 			</div>
@@ -190,13 +240,16 @@
 			{#if sel.length}
 				{#if single?.kind === 'folder'}
 					<ContextMenu.Item onclick={() => explorer.open(single.path)}>Aç</ContextMenu.Item>
+					<ContextMenu.Item onclick={() => actions.exportList(single.path)}>Dosya listesini indir (.txt)…</ContextMenu.Item>
 				{/if}
 				<ContextMenu.Item onclick={() => actions.download()}>
 					{sel.length > 1 ? `Seçilenleri İndir (${sel.length})` : 'İndir'}
 				</ContextMenu.Item>
+				<ContextMenu.Item onclick={() => actions.downloadZip()}>ZIP olarak indir…</ContextMenu.Item>
 				{#if single?.kind === 'file'}
 					<ContextMenu.Item onclick={() => actions.share(single, 3)}>Paylaş (3 Gün)</ContextMenu.Item>
 					<ContextMenu.Item onclick={() => actions.share(single, 7)}>Paylaş (7 Gün)</ContextMenu.Item>
+					<ContextMenu.Item onclick={() => actions.versions(single)}>Sürümler…</ContextMenu.Item>
 					<ContextMenu.Item onclick={() => actions.properties(single)}>
 						Özellikler <ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>
 					</ContextMenu.Item>
@@ -231,6 +284,9 @@
 				<ContextMenu.Item onclick={() => explorer.clearSelection()}>
 					Seçimi Bırak <ContextMenu.Shortcut>Esc</ContextMenu.Shortcut>
 				</ContextMenu.Item>
+			{/if}
+			{#if !sel.length}
+				<ContextMenu.Item onclick={() => actions.exportList()}>Bu klasörün listesini indir (.txt)…</ContextMenu.Item>
 			{/if}
 			<ContextMenu.Item onclick={() => explorer.refresh()}>
 				Yenile <ContextMenu.Shortcut>F5</ContextMenu.Shortcut>

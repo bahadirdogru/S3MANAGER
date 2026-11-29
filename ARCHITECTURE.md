@@ -46,16 +46,21 @@ S3MANAGER bir **Tauri 2** uygulamasıdır. Tek bir native süreç içinde iki ka
 | Modül | Sorumluluk |
 |-------|-----------|
 | `lib.rs` | Plugin kayıtları (log, dialog, clipboard, opener), `invoke_handler`, pencere kapanınca transferleri iptal |
+| `buckets.rs` | Bucket listeleme/oluşturma/silme, politika okuma/yazma |
+| `versions.rs` | Sürüm ve silme işareti listesi, sürümleme durumu |
+| `encryption.rs` | SSE ayarı ve istek makroları |
 | `commands.rs` | `AppState { settings, spaces: RwLock<Option<Arc<Spaces>>>, transfers }`; tüm komutlar `AppResult<T>` döner |
 | `s3.rs` | `Spaces` istemcisi: sayfalı listeleme, `list_all`, ACL okuma/yazma, head/metadata, kopyala/taşı/yeniden adlandır, toplu silme, presign, multipart listele/iptal |
 | `transfers.rs` | Yükleme/indirme kuyruğu, ilerleme olayları, iptal |
-| `config.rs` | `config.ini` okuma/yazma (`[digitalocean]`, `[upload_metadata]`, `[appearance]`, `[updates]`) |
+| `config.rs` | `config.ini` okuma/yazma (`[digitalocean]`, `[profile:<ad>]`, `[upload_metadata]`, `[appearance]`, `[updates]`) |
 | `metadata.rs` | Uzantı → Content-Type / Content-Disposition / Cache-Control |
 | `error.rs` | `AppError` → frontend'e düz Türkçe metin olarak serialize edilir; S3 hata kodu (`AccessDenied` vb.) mesaja eklenir |
 
 ### S3 istemcisi
 
 - `aws-sdk-s3` özel endpoint, bölge ve isteğe bağlı path-style ile kurulur.
+- Kimlik: anahtar çifti, `aws-config` varsayılan kimlik zinciri (IAM) veya imzasız (anonim).
+- Şifreleme bağlantıya aittir: oluşturulan her nesneye uygulanır. SSE-C'de okumadan önce anahtarsız `HeadObject` ile nesnenin şifreli olup olmadığı anlaşılır; anahtar yalnızca https üzerinden gönderilir.
 - `request_checksum_calculation` / `response_checksum_validation` = **WhenRequired**. Yeni SDK varsayılanı olan CRC checksum'ları birçok S3 uyumlu servis reddeder.
 - Zaman aşımları: bağlantı 60 s, okuma 300 s; standart retry, 3 deneme.
 - Kopyalama `CopyObject` ile yapılır; kaynak anahtar `x-amz-copy-source` için percent-encode edilir. S3 kopyası ACL'i sıfırladığından **kopyala, taşı ve metadata güncellemede kaynak ACL'i okunup aynısı uygulanır**.
@@ -81,6 +86,10 @@ start_uploads / start_downloads
 - Klasör indirmede anahtar sonekleri güvenli göreli yola çevrilir (`..`, `.`, kök bileşenleri atılır) — kötü niyetli bir anahtar hedef klasörün dışına yazamaz.
 - Yerel klasör yüklemede symlink'ler atlanır (döngü ve sürpriz yok).
 
+### ZIP indirme
+
+Seçim tek bir transfer olur. Nesneler sırayla akıtılır; sıkıştırma ve disk yazımı `spawn_blocking` iş parçacığında, sınırlı bir kanalın ardında yapılır. Arşiv `.part` dosyasına yazılır; yalnızca tamamlanınca yeniden adlandırılır. Arşiv içi yollar düz indirmeyle aynı path traversal korumasından geçer, çakışan adlar numaralanır.
+
 ## Frontend katmanı (`src/`)
 
 SvelteKit `adapter-static` ile SPA olarak derlenir (`ssr = false`), Tauri bunu `build/` klasöründen sunar.
@@ -101,7 +110,8 @@ SvelteKit `adapter-static` ile SPA olarak derlenir (`ssr = false`), Tauri bunu `
 
 1. `explorer.open(prefix)` → nesil sayacı artar, cache'e bakılır (60 s TTL, anahtar: önek + arama).
 2. Cache yoksa `list_page(prefix, null, search, 200)`; sonuç geldiğinde nesil değiştiyse (kullanıcı başka klasöre geçtiyse) atılır.
-3. Tablo satırları ortak bir `IntersectionObserver` ile izlenir: görünen dosya satırları ACL kuyruğuna girer (120 ms toplanır, `get_acls` 8 eşzamanlı), alttaki gözcü satırı görününce `loadMore()` çağrılır.
+3. `FileTable` sanal listedir: kaydırma konumundan görünen aralık hesaplanır, yalnızca o satırlar (ve 10’ar satır pay) çizilir, kalanın yerini boşluk öğeleri tutar.
+4. Kaydırma 150 ms durunca görünen dosya satırları ACL kuyruğuna girer (120 ms toplanır, `get_acls` 8 eşzamanlı). Pencerenin altında 100’den az satır kalınca `loadMore()` çağrılır; yeni sayfa görünen satırların üstüne sıralanırsa kaydırma konumu aynı satırda tutulur.
 
 ### Veri akışı: yükleme
 
@@ -111,7 +121,7 @@ SvelteKit `adapter-static` ile SPA olarak derlenir (`ssr = false`), Tauri bunu `
 
 ## Yapılandırma ve günlük
 
-- `~/.s3manager/config.ini` — Python sürümüyle aynı dosya ve bölümler; yeni alan: `[digitalocean] path_style`.
+- `~/.s3manager/config.ini` — Python sürümüyle aynı dosya ve bölümler. `[digitalocean]` açılışta bağlanılan bağlantıdır; kayıtlı profiller `[profile:<ad>]` bölümlerindedir. Yalnızca `[digitalocean]` olan eski kurulum, bucket adlı tek profil olarak görünür. Bağlantı alanları: `auth`, `path_style`, `sse`, `sse_key`, `public_url`. Gizli bilgiler düz metindir.
 - `~/.s3manager/app.log` — `tauri-plugin-log`, 2 MB'da döner; AWS SDK / hyper / rustls gürültüsü `warn` seviyesine indirilir.
 
 ## Testler

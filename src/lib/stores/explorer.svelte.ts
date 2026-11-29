@@ -6,6 +6,8 @@ const PAGE_SIZE = 200;
 const ACL_BATCH_MS = 120;
 
 type SortKey = 'name' | 'size' | 'modified';
+// One collator for all comparisons: `localeCompare` with options builds one per call.
+const collator = new Intl.Collator('tr', { numeric: true, sensitivity: 'base' });
 interface CacheEntry {
 	ts: number;
 	items: Item[];
@@ -16,7 +18,8 @@ interface CacheEntry {
 class Explorer {
 	prefix = $state('');
 	search = $state('');
-	items = $state<Item[]>([]);
+	/** Only ever replaced, never mutated: deep proxies are costly with thousands of rows. */
+	items = $state.raw<Item[]>([]);
 	nextToken = $state<string | null>(null);
 	loading = $state(false);
 	loadingMore = $state(false);
@@ -31,20 +34,23 @@ class Explorer {
 	#history: string[] = [];
 	#cache = new Map<string, CacheEntry>();
 	#generation = 0;
+	/** Bumped when the connection changes. */
+	#epoch = 0;
 	#anchor: string | null = null;
 	#aclQueue = new Set<string>();
+	/** Queued or being fetched, so a row is not asked for twice. */
+	#aclPending = new Set<string>();
 	#aclTimer: ReturnType<typeof setTimeout> | null = null;
 
 	sorted = $derived.by(() => {
 		const dir = this.sortDir;
 		const key = this.sortKey;
-		const cmpName = (a: Item, b: Item) => a.name.localeCompare(b.name, 'tr', { numeric: true, sensitivity: 'base' });
 		return [...this.items].sort((a, b) => {
 			if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
 			let r = 0;
 			if (key === 'size') r = a.size - b.size;
 			else if (key === 'modified') r = (a.modified ?? 0) - (b.modified ?? 0);
-			return (r || cmpName(a, b)) * dir;
+			return (r || collator.compare(a.name, b.name)) * dir;
 		});
 	});
 
@@ -59,6 +65,10 @@ class Explorer {
 
 	reset() {
 		this.#generation++;
+		this.#epoch++;
+		this.#aclQueue.clear();
+		this.#aclPending.clear();
+		this.loading = false;
 		this.prefix = '';
 		this.search = '';
 		this.items = [];
@@ -90,6 +100,7 @@ class Explorer {
 			this.items = hit.items;
 			this.nextToken = hit.nextToken;
 			this.error = null;
+			this.loading = false; // an abandoned request no longer owns the flag
 			return;
 		}
 		this.loading = true;
@@ -214,9 +225,13 @@ class Explorer {
 
 	// ---- ACL lazy loading ----------------------------------------------
 
+	/** Set for anonymous connections, which are not allowed to read ACLs. */
+	skipAcls = false;
+
 	/** Queue an ACL lookup for a file row that became visible. */
 	wantAcl(key: string) {
-		if (this.acls.has(key) || this.#aclQueue.has(key)) return;
+		if (this.skipAcls || this.acls.has(key) || this.#aclPending.has(key)) return;
+		this.#aclPending.add(key);
 		this.#aclQueue.add(key);
 		this.#aclTimer ??= setTimeout(() => this.#flushAcls(), ACL_BATCH_MS);
 	}
@@ -226,11 +241,15 @@ class Explorer {
 		const keys = [...this.#aclQueue];
 		this.#aclQueue.clear();
 		if (!keys.length) return;
+		const epoch = this.#epoch;
 		try {
 			const result = await api.getAcls(keys);
+			if (epoch !== this.#epoch) return; // answer belongs to a previous connection
 			for (const [k, v] of Object.entries(result)) this.acls.set(k, v);
 		} catch {
 			// ACL is cosmetic; leave the badge unknown on failure.
+		} finally {
+			if (epoch === this.#epoch) for (const k of keys) this.#aclPending.delete(k);
 		}
 	}
 }

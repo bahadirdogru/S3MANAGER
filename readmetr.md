@@ -46,17 +46,19 @@ Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** a
 
 ### 📁 Dosya Gezgini
 - Breadcrumb navigasyonu, geri geçmişi
-- Sayfalı lazy loading (sonsuz kaydırma)
+- Sayfalı lazy loading (sonsuz kaydırma) ve sanal liste; on binlerce dosyada akıcı
 - Kolon sıralama, Ctrl/Shift çoklu seçim
 - Kopyala / taşı / yeniden adlandır (F2, Ctrl+C/X)
 - Sunucu tarafı önek araması
 - Sağ panel önizleme (görsel, metin)
+- Nesne sürüm geçmişi, istenen sürümü indirme
 - Görünen satırlar için lazy ACL rozetleri
 
 ### ⬆️ Yükleme
 - Dosya ve klasör yükleme
 - Ana pencereye sürükle-bırak
 - Private / Public ACL
+- İsteğe bağlı sunucu tarafı şifreleme (SSE-S3, SSE-KMS, SSE-C)
 - Otomatik Content-Type, Content-Disposition, Cache-Control
 - Multipart (>16 MB), parça bazlı ilerleme
 - Paralel yükleme (max 3); iptal multipart yüklemeyi de iptal eder
@@ -66,9 +68,17 @@ Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** a
 
 ### ⬇️ İndirme ve Paylaşım
 - Tekli / çoklu dosya ve klasör indirme
+- Seçimi tek ZIP arşivi olarak indirme
+- Klasörün dosya listesini metin dosyası olarak kaydetme
 - `.part` dosyasına yazılır, bitince yeniden adlandırılır
 - 3 veya 7 günlük presigned URL, panoya kopyalanır
-- public-read nesneler için açık URL
+- public-read nesneler için açık URL; isteğe bağlı CDN / özel domain şablonu
+
+### 🔌 Bağlantı ve Bucket
+- Birden fazla kayıtlı profil, hızlı geçiş
+- Anahtar çifti, AWS kimlik zinciri (IAM) veya anonim erişim
+- Bucket listeleme, oluşturma, silme, açma
+- Bucket politikasını görme ve düzenleme
 
 ### 🎨 Modern Arayüz
 - Tauri 2 + SvelteKit + shadcn-svelte
@@ -113,15 +123,36 @@ pnpm install
 pnpm tauri dev
 ```
 
-İlk açılışta access key, secret, bölge/endpoint ve bucket girin. Bilgiler `~/.s3manager/config.ini` dosyasına kaydedilir — Python sürümünün kullandığı dosyanın aynısıdır, mevcut ayarlar çalışmaya devam eder.
+İlk açılışta bölge/endpoint, bucket ve kimlik bilgilerini girin. Bilgiler `~/.s3manager/config.ini` dosyasına kaydedilir — Python sürümünün kullandığı dosyanın aynısıdır, mevcut ayarlar çalışmaya devam eder.
 
 ## Kullanım
 
 ### Bağlantı
 
 1. **DigitalOcean Spaces** (bölge seçin) veya **Diğer S3 uyumlu** (endpoint, bölge, MinIO vb. için isteğe bağlı path-style adresleme) seçin
-2. Bucket, access key ve secret girin → **Bağlan** (bağlantı `HeadBucket` ile doğrulanır)
-3. Kayıtlı bilgiler varsa uygulama açılışta otomatik bağlanır
+2. Bucket adını girin ve kimlik doğrulama yöntemini seçin:
+   - **Anahtar çifti**
+   - **AWS kimlik zinciri** — ortam değişkenleri, `~/.aws`, SSO, sunucu veya container rolü. Kimlik, girdiğiniz endpoint’e gönderilir; yalnızca güvendiğiniz endpoint ile kullanın
+   - **Anonim** — herkese açık bucket’lar için imzasız istek; bölge bucket’ınkiyle aynı olmalı
+3. **Bağlan** (`HeadBucket` ile, anonimde tek öğelik listelemeyle doğrulanır)
+4. Son kullanılan bağlantı açılışta otomatik açılır
+
+### Profiller
+
+Kaydedilen bağlantılar profil olur (ad vermezseniz bucket adı kullanılır). Geçiş için araç çubuğundaki bucket adına tıklayın; süren transferler başladıkları bağlantıda devam eder. Profiller **Ayarlar → Bağlantı** altından silinir.
+
+### Gelişmiş bağlantı seçenekleri
+
+| Seçenek | Etkisi |
+|---------|--------|
+| Şifreleme | Uygulamanın yüklediği, kopyaladığı veya yeniden yazdığı her şeye uygulanır: bucket varsayılanı, SSE-S3, SSE-KMS (isteğe bağlı anahtar kimliği) veya SSE-C (kendi 32 baytlık anahtarınız; 32 karakter ya da base64; yalnızca https) |
+| Public link şablonu | CDN veya özel domain için, ör. `https://cdn.example.com/{key}`. `{key}` zorunlu, `{bucket}` isteğe bağlı |
+
+SSE-C’de anahtar kaybolursa dosyalar okunamaz ve şifreli nesneler için paylaşım linki üretilemez. SSE-C anahtarı dahil gizli bilgiler `config.ini` içinde düz metin saklanır.
+
+### Bucket'lar
+
+Araç çubuğundaki bucket adı → **Bucket'lar…**: bucket açın (listeleyemediğiniz bir bucket’ın adını da yazabilirsiniz), oluşturun, boş olanı silin veya politikasını düzenleyin. Bucket açmak kayıtlı profilleri değiştirmez. Tek bucket’a kısıtlı anahtarlar listeleme yapamaz.
 
 ### Dosya gezgini
 
@@ -141,9 +172,17 @@ Content-Type ve Content-Disposition dosya uzantısına göre ayarlanır (ör. `.
 
 Dosya/klasör seçin → **İndir** → hedef klasörü seçin. Klasörler alt klasörleriyle indirilir. Biten indirmelerde **Klasörde göster** düğmesi vardır.
 
+Sağ tık → **ZIP olarak indir…** seçimi tek arşivde toplar.
+
+**Dosya listesi:** klasöre sağ tıklayıp **Dosya listesini indir (.txt)** deyin; açık klasör için yol çubuğunun sağındaki düğmeyi kullanın. Metin dosyasında klasördeki ve alt klasörlerindeki her dosya, klasöre göre yoluyla, satır satır yer alır.
+
+### Sürümler
+
+Dosyaya sağ tık → **Sürümler…** geçmişi listeler (sürümleme açık bucket’larda) ve istenen sürümü indirir. Son sürümü silme işareti olan dosyalar dosya listesinde görünmez.
+
 ### Paylaşım
 
-Dosyaya sağ tıklayın → **Paylaş (3 Gün)** / **Paylaş (7 Gün)**. İmzalı link otomatik olarak panoya kopyalanır.
+Dosyaya sağ tıklayın → **Paylaş (3 Gün)** / **Paylaş (7 Gün)**. İmzalı link otomatik olarak panoya kopyalanır. Anonim bağlantıda bunun yerine herkese açık adres kopyalanır.
 
 ### Nesne özellikleri
 
@@ -153,7 +192,7 @@ Sağ tık → **Özellikler** (veya dosyada Enter / çift tık): Content-Type, C
 
 | Sekme | İşlev |
 |-------|-------|
-| Bağlantı | Mevcut bucket/bölge/endpoint; bağlantıyı değiştir |
+| Bağlantı | Mevcut bağlantı; kayıtlı profiller; yeni bağlantı |
 | Metadata | Content-Type / Disposition / Cache-Control kuralları |
 | Görünüm | Koyu / açık tema |
 | Günlük | `~/.s3manager/app.log` son satırları |
@@ -198,6 +237,8 @@ S3M_IT_ENDPOINT=http://localhost:9000 S3M_IT_KEY=minioadmin S3M_IT_SECRET=minioa
 S3M_IT_BUCKET=s3m-test S3M_IT_PATH_STYLE=1 pnpm test:live
 ```
 
+SSE testleri uç nokta desteklemiyorsa atlanır: SSE-S3/KMS için `S3M_IT_KMS_KEY` verin (MinIO’yu `MINIO_KMS_SECRET_KEY=<ad>:<32 baytın base64 hali>` ile başlatıp `<ad>` değerini geçin); SSE-C uç nokta `https` ise çalışır (yerel CA için `SSL_CERT_FILE`). Kimlik zinciri testi, test uç noktasının `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` değerlerini ister.
+
 MinIO canned ACL'leri yok sayar; Spaces veya AWS'de ACL doğrulaması için `S3M_IT_ACL=1` de ekleyin. CI aynı testleri build matrisinden önce MinIO'ya karşı çalıştırır.
 
 ### Release
@@ -205,8 +246,8 @@ MinIO canned ACL'leri yok sayar; Spaces veya AWS'de ACL doğrulaması için `S3M
 Aynı sürümü `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` ve `package.json` dosyalarına yazın, `release-notes/vX.Y.Z.md` ekleyin, commit edin:
 
 ```bash
-git tag v1.0.0
-git push origin main v1.0.0
+git tag v1.1.0
+git push origin main v1.1.0
 ```
 
 `Release` workflow'u `tauri-action` ile Windows, macOS (arm64 + x86_64) ve Linux paketlerini üretir ve notlar dosyasını gövde olarak kullanan bir GitHub Release yayınlar.

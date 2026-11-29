@@ -10,11 +10,13 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tokio::sync::RwLock;
 
-use crate::config::{default_endpoint as endpoint_for, Credentials, Settings};
+use crate::buckets::BucketInfo;
+use crate::config::{default_endpoint as endpoint_for, AuthMode, Credentials, Profile, Settings};
 use crate::error::{AppError, AppResult};
 use crate::metadata::{guess_content_type, is_text_mime, UploadMetadataSettings};
 use crate::s3::{Acl, Item, ListPage, MetadataUpdate, MultipartInfo, ObjectInfo, Spaces};
 use crate::transfers::{app_sink, expand_local, TransferEvent, TransferManager, UploadRequest};
+use crate::versions::VersionList;
 
 const GITHUB_REPO: &str = "bahadirdogru/S3MANAGER";
 const PREVIEW_TEXT_MAX: u64 = 256 * 1024;
@@ -42,6 +44,8 @@ type S<'a> = State<'a, AppState>;
 #[serde(rename_all = "camelCase")]
 pub struct Startup {
     credentials: Option<Credentials>,
+    profiles: Vec<Profile>,
+    active_profile: Option<String>,
     theme: String,
     version: String,
     config_dir: String,
@@ -51,6 +55,8 @@ pub struct Startup {
 pub fn get_startup(state: S<'_>) -> Startup {
     Startup {
         credentials: state.settings.load_credentials(),
+        profiles: state.settings.load_profiles(),
+        active_profile: state.settings.active_profile(),
         theme: state.settings.load_theme(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         config_dir: state.settings.dir.to_string_lossy().into_owned(),
@@ -62,16 +68,33 @@ pub fn default_endpoint(region: String) -> String {
     endpoint_for(&region)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connected {
+    /// Profile the connection is saved as; `None` when it was not remembered.
+    profile: Option<String>,
+    profiles: Vec<Profile>,
+}
+
+/// A failed attempt leaves the current connection untouched.
 #[tauri::command]
-pub async fn connect(state: S<'_>, credentials: Credentials, remember: bool) -> AppResult<()> {
-    let spaces = Spaces::new(credentials.clone());
+pub async fn connect(state: S<'_>, credentials: Credentials, remember: bool, profile: Option<String>) -> AppResult<Connected> {
+    let spaces = Spaces::new(credentials.clone()).await?;
     spaces.test_connection().await?;
-    if remember {
-        state.settings.save_credentials(&credentials)?;
-    }
+    let profile = if remember {
+        Some(state.settings.save_connection(profile.as_deref(), &credentials)?)
+    } else {
+        None
+    };
     log::info!("Bağlandı: {} @ {}", credentials.bucket, credentials.endpoint);
     *state.spaces.write().await = Some(Arc::new(spaces));
-    Ok(())
+    Ok(Connected { profile, profiles: state.settings.load_profiles() })
+}
+
+#[tauri::command]
+pub fn delete_profile(state: S<'_>, name: String) -> AppResult<Vec<Profile>> {
+    state.settings.delete_profile(&name)?;
+    Ok(state.settings.load_profiles())
 }
 
 #[tauri::command]
@@ -84,6 +107,31 @@ pub async fn disconnect(state: S<'_>) -> AppResult<()> {
 #[tauri::command]
 pub async fn ping(state: S<'_>) -> AppResult<()> {
     state.spaces().await?.test_connection().await
+}
+
+#[tauri::command]
+pub async fn list_buckets(state: S<'_>) -> AppResult<Vec<BucketInfo>> {
+    state.spaces().await?.list_buckets().await
+}
+
+#[tauri::command]
+pub async fn create_bucket(state: S<'_>, name: String) -> AppResult<()> {
+    state.spaces().await?.create_bucket(name.trim()).await
+}
+
+#[tauri::command]
+pub async fn delete_bucket(state: S<'_>, name: String) -> AppResult<()> {
+    state.spaces().await?.delete_bucket(&name).await
+}
+
+#[tauri::command]
+pub async fn get_bucket_policy(state: S<'_>, name: String) -> AppResult<String> {
+    state.spaces().await?.get_bucket_policy(&name).await
+}
+
+#[tauri::command]
+pub async fn put_bucket_policy(state: S<'_>, name: String, policy: String) -> AppResult<()> {
+    state.spaces().await?.put_bucket_policy(&name, &policy).await
 }
 
 #[tauri::command]
@@ -127,6 +175,24 @@ pub async fn set_acl(state: S<'_>, keys: Vec<String>, acl: Acl) -> AppResult<()>
 #[tauri::command]
 pub async fn object_info(state: S<'_>, key: String) -> AppResult<ObjectInfo> {
     state.spaces().await?.head(&key).await
+}
+
+#[tauri::command]
+pub async fn list_versions(state: S<'_>, key: String) -> AppResult<VersionList> {
+    state.spaces().await?.list_versions(&key).await
+}
+
+#[tauri::command]
+pub async fn download_version(
+    app: AppHandle,
+    state: S<'_>,
+    key: String,
+    version_id: String,
+    size: u64,
+    dest_file: String,
+) -> AppResult<TransferEvent> {
+    let spaces = state.spaces().await?;
+    Ok(state.transfers.start_version_download(app_sink(app), spaces, key, version_id, size, PathBuf::from(dest_file)))
 }
 
 #[tauri::command]
@@ -212,15 +278,30 @@ pub async fn rename_item(state: S<'_>, item: Item, new_name: String) -> AppResul
 #[serde(rename_all = "camelCase")]
 pub struct ShareLink {
     url: String,
-    expires_at: i64,
+    /// `None` for a plain public address, which anonymous connections get.
+    expires_at: Option<i64>,
 }
 
 #[tauri::command]
 pub async fn share_link(state: S<'_>, key: String, days: u64) -> AppResult<ShareLink> {
     let days = if days == 7 { 7 } else { 3 };
     let seconds = days * 24 * 60 * 60;
-    let url = state.spaces().await?.presign(&key, seconds).await?;
-    Ok(ShareLink { url, expires_at: chrono::Utc::now().timestamp() + seconds as i64 })
+    let spaces = state.spaces().await?;
+    if spaces.auth == AuthMode::Anonymous {
+        return Ok(ShareLink { url: spaces.public_url(&key), expires_at: None });
+    }
+    let url = spaces.presign(&key, seconds).await?;
+    Ok(ShareLink { url, expires_at: Some(chrono::Utc::now().timestamp() + seconds as i64) })
+}
+
+#[tauri::command]
+pub async fn public_url(state: S<'_>, key: String) -> AppResult<String> {
+    Ok(state.spaces().await?.public_url(&key))
+}
+
+#[tauri::command]
+pub async fn export_list(state: S<'_>, prefix: String, dest_file: String) -> AppResult<usize> {
+    state.spaces().await?.export_list(&prefix, &PathBuf::from(dest_file)).await
 }
 
 #[tauri::command]
@@ -239,6 +320,12 @@ pub async fn start_upload(app: AppHandle, state: S<'_>, requests: Vec<UploadRequ
 pub async fn start_download(app: AppHandle, state: S<'_>, items: Vec<Item>, dest_dir: String) -> AppResult<Vec<TransferEvent>> {
     let spaces = state.spaces().await?;
     state.transfers.start_downloads(app_sink(app), spaces, items, PathBuf::from(dest_dir)).await
+}
+
+#[tauri::command]
+pub async fn start_zip_download(app: AppHandle, state: S<'_>, items: Vec<Item>, dest_file: String) -> AppResult<TransferEvent> {
+    let spaces = state.spaces().await?;
+    state.transfers.start_zip(app_sink(app), spaces, items, PathBuf::from(dest_file)).await
 }
 
 #[tauri::command]

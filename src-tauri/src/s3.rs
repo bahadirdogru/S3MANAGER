@@ -1,6 +1,7 @@
 //! S3-compatible storage client.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 use aws_sdk_s3::config::retry::RetryConfig;
@@ -9,13 +10,17 @@ use aws_sdk_s3::config::{
     BehaviorVersion, Credentials as AwsCredentials, Region, RequestChecksumCalculation,
     ResponseChecksumValidation,
 };
+use aws_config::default_provider::credentials::DefaultCredentialsChain;
 use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::primitives::{ByteStream, DateTime};
-use aws_sdk_s3::types::{Delete, MetadataDirective, ObjectCannedAcl, ObjectIdentifier, Permission, Type};
+use aws_sdk_s3::types::{
+    Delete, MetadataDirective, ObjectCannedAcl, ObjectIdentifier, Permission, ServerSideEncryption, Type,
+};
 use aws_sdk_s3::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::config::Credentials;
+use crate::config::{AuthMode, Credentials};
+use crate::encryption::{CustomerKey, Encryption};
 use crate::error::{build_err, s3, AppError, AppResult};
 
 const ALL_USERS_URI: &str = "http://acs.amazonaws.com/groups/global/AllUsers";
@@ -69,6 +74,8 @@ pub struct ObjectInfo {
     pub etag: String,
     pub metadata: HashMap<String, String>,
     pub acl: Acl,
+    /// `SSE-S3`, `SSE-KMS`, `SSE-C`, or empty when unencrypted
+    pub encryption: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,6 +114,12 @@ pub struct MultipartInfo {
 pub struct Spaces {
     pub client: Client,
     pub bucket: String,
+    pub endpoint: String,
+    pub region: String,
+    pub path_style: bool,
+    pub auth: AuthMode,
+    pub encryption: Encryption,
+    pub public_url_template: String,
 }
 
 pub fn norm(key: &str) -> &str {
@@ -126,6 +139,11 @@ fn base_name(path: &str) -> String {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_string()
 }
 
+/// Keys may legally contain line breaks, which are escaped to keep one file per line.
+fn list_text<'a>(prefix: &str, keys: impl Iterator<Item = &'a str>) -> String {
+    keys.map(|k| k.strip_prefix(prefix).unwrap_or(k).replace('\r', "\\r").replace('\n', "\\n") + "\n").collect()
+}
+
 /// Percent-encodes a key for the `x-amz-copy-source` header (keeps `/`).
 fn encode_key(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
@@ -139,12 +157,15 @@ fn encode_key(key: &str) -> String {
 }
 
 impl Spaces {
-    pub fn new(creds: Credentials) -> Self {
-        let conf = aws_sdk_s3::config::Builder::new()
+    pub async fn new(creds: Credentials) -> AppResult<Self> {
+        let encryption = Encryption::new(creds.sse, &creds.sse_key)?;
+        if encryption.customer().is_some() && !creds.endpoint.starts_with("https://") {
+            return Err(AppError::msg("SSE-C anahtarı yalnızca https endpoint’e gönderilir"));
+        }
+        let builder = aws_sdk_s3::config::Builder::new()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(creds.region.clone()))
             .endpoint_url(creds.endpoint.trim_end_matches('/'))
-            .credentials_provider(AwsCredentials::new(&creds.key, &creds.secret, None, None, "s3manager"))
             .force_path_style(creds.path_style)
             // Many S3-compatible services (Spaces, MinIO, R2…) reject the newer default
             // CRC checksums; only send them when an operation requires it.
@@ -156,9 +177,60 @@ impl Spaces {
                     .connect_timeout(Duration::from_secs(60))
                     .read_timeout(Duration::from_secs(300))
                     .build(),
-            )
-            .build();
-        Spaces { client: Client::from_conf(conf), bucket: creds.bucket }
+            );
+        let builder = match creds.auth {
+            AuthMode::Keys => {
+                builder.credentials_provider(AwsCredentials::new(&creds.key, &creds.secret, None, None, "s3manager"))
+            }
+            AuthMode::Anonymous => builder.allow_no_auth(),
+            AuthMode::Iam => builder.credentials_provider(DefaultCredentialsChain::builder().build().await),
+        };
+        let template = creds.public_url.trim();
+        if !template.is_empty() {
+            let web = template.starts_with("https://") || template.starts_with("http://");
+            if !web || !template.contains("{key}") {
+                return Err(AppError::msg("Public link şablonu http(s):// ile başlamalı ve {key} içermeli"));
+            }
+        }
+        Ok(Spaces {
+            client: Client::from_conf(builder.build()),
+            bucket: creds.bucket,
+            endpoint: creds.endpoint,
+            region: creds.region,
+            path_style: creds.path_style,
+            auth: creds.auth,
+            encryption,
+            public_url_template: template.to_string(),
+        })
+    }
+
+    /// The SSE-C key to read `key` with. A bucket can mix encrypted and plain
+    /// objects, and the service refuses a key on the plain ones.
+    pub async fn read_key(&self, key: &str, version_id: Option<&str>) -> Option<&CustomerKey> {
+        let customer = self.encryption.customer()?;
+        let plain = self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(norm(key))
+            .set_version_id(version_id.map(String::from))
+            .send()
+            .await;
+        plain.is_err().then_some(customer)
+    }
+
+    /// Unsigned address of an object; it only works if the object is publicly readable.
+    pub fn public_url(&self, key: &str) -> String {
+        let endpoint = self.endpoint.trim_end_matches('/');
+        let key = encode_key(norm(key));
+        if !self.public_url_template.is_empty() {
+            // `{key}` goes last so braces in an object name are never expanded.
+            return self.public_url_template.replace("{bucket}", &self.bucket).replace("{key}", &key);
+        }
+        match endpoint.split_once("://") {
+            Some((scheme, host)) if !self.path_style => format!("{scheme}://{}.{host}/{key}", self.bucket),
+            _ => format!("{endpoint}/{}/{key}", self.bucket),
+        }
     }
 
     fn copy_source(&self, key: &str) -> String {
@@ -166,6 +238,17 @@ impl Spaces {
     }
 
     pub async fn test_connection(&self) -> AppResult<()> {
+        // Public buckets commonly allow anonymous listing but not HeadBucket.
+        if self.auth == AuthMode::Anonymous {
+            self.client
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .max_keys(1)
+                .send()
+                .await
+                .map_err(s3("Bağlantı hatası"))?;
+            return Ok(());
+        }
         self.client
             .head_bucket()
             .bucket(&self.bucket)
@@ -254,6 +337,19 @@ impl Spaces {
         Ok(out)
     }
 
+    /// Writes the paths of every file under `prefix` (subfolders included) to a
+    /// text file, one per line and relative to the folder. Returns the file count;
+    /// nothing is written for an empty folder.
+    pub async fn export_list(&self, prefix: &str, dest: &Path) -> AppResult<usize> {
+        let prefix = as_prefix(prefix);
+        let objects = self.list_all(&prefix, false).await?;
+        if !objects.is_empty() {
+            let text = list_text(&prefix, objects.iter().map(|o| o.key.as_str()));
+            tokio::fs::write(dest, text).await?;
+        }
+        Ok(objects.len())
+    }
+
     pub async fn get_acl(&self, key: &str) -> Acl {
         let Ok(resp) = self.client.get_object_acl().bucket(&self.bucket).key(norm(key)).send().await else {
             return Acl::Private;
@@ -279,14 +375,19 @@ impl Spaces {
 
     pub async fn head(&self, key: &str) -> AppResult<ObjectInfo> {
         let key = norm(key);
-        let r = self
-            .client
-            .head_object()
-            .bucket(&self.bucket)
-            .key(key)
+        let request = self.client.head_object().bucket(&self.bucket).key(key);
+        let r = with_customer_key!(request, self.read_key(key, None).await)
             .send()
             .await
             .map_err(s3("Metadata okuma hatası"))?;
+        let encryption = match (r.sse_customer_algorithm(), r.server_side_encryption()) {
+            (Some(_), _) => "SSE-C",
+            (None, Some(ServerSideEncryption::Aes256)) => "SSE-S3",
+            (None, Some(ServerSideEncryption::AwsKms | ServerSideEncryption::AwsKmsDsse)) => "SSE-KMS",
+            (None, Some(other)) => other.as_str(),
+            (None, None) => "",
+        }
+        .to_string();
         Ok(ObjectInfo {
             key: key.to_string(),
             content_type: r.content_type().unwrap_or_default().to_string(),
@@ -297,6 +398,7 @@ impl Spaces {
             etag: r.e_tag().unwrap_or_default().trim_matches('"').to_string(),
             metadata: r.metadata().cloned().unwrap_or_default(),
             acl: self.get_acl(key).await,
+            encryption,
         })
     }
 
@@ -306,11 +408,9 @@ impl Spaces {
         let key = norm(key);
         let acl = self.get_acl(key).await;
         let opt = |s: String| Some(s.trim().to_string()).filter(|v| !v.is_empty());
-        self.client
-            .copy_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .copy_source(self.copy_source(key))
+        let request = self.client.copy_object().bucket(&self.bucket).key(key).copy_source(self.copy_source(key));
+        let request = with_copy_source_key!(request, self.read_key(key, None).await);
+        with_encryption!(request, &self.encryption)
             .metadata_directive(MetadataDirective::Replace)
             .set_content_type(opt(m.content_type))
             .set_cache_control(opt(m.cache_control))
@@ -325,11 +425,8 @@ impl Spaces {
 
     /// First `max_bytes` of an object plus its Content-Type.
     pub async fn read_head_bytes(&self, key: &str, max_bytes: u64) -> AppResult<(Vec<u8>, Option<String>, u64)> {
-        let r = self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(norm(key))
+        let request = self.client.get_object().bucket(&self.bucket).key(norm(key));
+        let r = with_customer_key!(request, self.read_key(key, None).await)
             .range(format!("bytes=0-{}", max_bytes.saturating_sub(1)))
             .send()
             .await
@@ -351,10 +448,8 @@ impl Spaces {
     }
 
     pub async fn create_folder(&self, path: &str) -> AppResult<()> {
-        self.client
-            .put_object()
-            .bucket(&self.bucket)
-            .key(as_prefix(path))
+        let request = self.client.put_object().bucket(&self.bucket).key(as_prefix(path));
+        with_encryption!(request, &self.encryption)
             .body(ByteStream::from_static(b""))
             .acl(ObjectCannedAcl::Private)
             .send()
@@ -422,11 +517,9 @@ impl Spaces {
 
     pub async fn copy_object(&self, src: &str, dest: &str) -> AppResult<()> {
         let acl = self.get_acl(src).await;
-        self.client
-            .copy_object()
-            .bucket(&self.bucket)
-            .key(norm(dest))
-            .copy_source(self.copy_source(src))
+        let request = self.client.copy_object().bucket(&self.bucket).key(norm(dest)).copy_source(self.copy_source(src));
+        let request = with_copy_source_key!(request, self.read_key(src, None).await);
+        with_encryption!(request, &self.encryption)
             .acl(acl.canned())
             .send()
             .await
@@ -498,6 +591,9 @@ impl Spaces {
     }
 
     pub async fn presign(&self, key: &str, seconds: u64) -> AppResult<String> {
+        if self.read_key(key, None).await.is_some() {
+            return Err(AppError::msg("SSE-C ile şifreli dosya için paylaşım linki üretilemez: link anahtarı taşıyamaz"));
+        }
         let cfg = PresigningConfig::expires_in(Duration::from_secs(seconds))
             .map_err(|e| AppError::msg(format!("Presigned URL hatası: {e}")))?;
         let req = self
@@ -573,6 +669,35 @@ mod tests {
         assert_eq!(encode_key("a b/ş+1.txt"), "a%20b/%C5%9F%2B1.txt");
     }
 
+    #[tokio::test]
+    async fn public_urls() {
+        let creds = |path_style| Credentials {
+            auth: AuthMode::Anonymous,
+            key: String::new(),
+            secret: String::new(),
+            region: "us-east-1".into(),
+            endpoint: "https://s3.example.com/".into(),
+            bucket: "b".into(),
+            path_style,
+            sse: Default::default(),
+            sse_key: String::new(),
+            public_url: String::new(),
+        };
+        let templated = |public_url: &str| Spaces::new(Credentials { public_url: public_url.into(), ..creds(true) });
+        let cdn = templated("https://cdn.example.com/{bucket}/f/{key}").await.unwrap();
+        assert_eq!(cdn.public_url("a/{bucket} ş.txt"), "https://cdn.example.com/b/f/a/%7Bbucket%7D%20%C5%9F.txt");
+        assert!(templated("https://cdn.example.com/").await.is_err());
+        assert!(templated("cdn.example.com/{key}").await.is_err());
+        assert_eq!(Spaces::new(creds(true)).await.unwrap().public_url("a b/c.txt"), "https://s3.example.com/b/a%20b/c.txt");
+        assert_eq!(Spaces::new(creds(false)).await.unwrap().public_url("/c.txt"), "https://b.s3.example.com/c.txt");
+    }
+
+    #[test]
+    fn list_lines_are_relative_and_single() {
+        let keys = ["a/b.txt", "a/alt/ş c.txt", "a/x\ny"];
+        assert_eq!(list_text("a/", keys.into_iter()), "b.txt\nalt/ş c.txt\nx\\ny\n");
+    }
+
     #[test]
     fn names() {
         assert_eq!(base_name("a/b/"), "b");
@@ -587,16 +712,24 @@ mod tests {
 pub(crate) mod live {
     use super::*;
 
-    pub(crate) fn spaces() -> Option<Spaces> {
+    pub(crate) fn credentials() -> Option<Credentials> {
         let env = |k: &str| std::env::var(k).ok();
-        Some(Spaces::new(Credentials {
+        Some(Credentials {
+            auth: AuthMode::Keys,
             endpoint: env("S3M_IT_ENDPOINT")?,
             key: env("S3M_IT_KEY")?,
             secret: env("S3M_IT_SECRET")?,
             bucket: env("S3M_IT_BUCKET")?,
             region: env("S3M_IT_REGION").unwrap_or_else(|| "us-east-1".into()),
             path_style: env("S3M_IT_PATH_STYLE").is_some(),
-        }))
+            sse: Default::default(),
+            sse_key: String::new(),
+            public_url: String::new(),
+        })
+    }
+
+    pub(crate) async fn spaces() -> Option<Spaces> {
+        Some(Spaces::new(credentials()?).await.unwrap())
     }
 
     async fn put(s: &Spaces, key: &str, body: &'static [u8]) {
@@ -612,7 +745,7 @@ pub(crate) mod live {
     #[tokio::test]
     #[ignore = "needs S3M_IT_* env vars and a live endpoint"]
     async fn live_round_trip() {
-        let Some(s) = spaces() else { panic!("S3M_IT_* not set") };
+        let Some(s) = spaces().await else { panic!("S3M_IT_* not set") };
         let root = format!("it-{}/", uuid::Uuid::new_v4());
         s.test_connection().await.unwrap();
 
@@ -657,6 +790,13 @@ pub(crate) mod live {
         let renamed = s.rename(&folder, "moved").await.unwrap();
         assert_eq!(renamed, format!("{root}moved/"));
         assert!(s.list_all(&format!("{root}copy/"), true).await.unwrap().is_empty());
+
+        let list = std::env::temp_dir().join(format!("s3m-list-{}.txt", uuid::Uuid::new_v4()));
+        assert_eq!(s.export_list(&format!("{root}moved"), &list).await.unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), "a b.txt\nc.txt\nsub/ş.txt\n");
+        std::fs::remove_file(&list).unwrap();
+        assert_eq!(s.export_list(&format!("{root}nothing"), &list).await.unwrap(), 0);
+        assert!(!list.exists());
 
         let (bytes, _, total) = s.read_head_bytes(&format!("{root}moved/a b.txt"), 3).await.unwrap();
         assert_eq!((bytes.as_slice(), total), (&b"hel"[..], 5));

@@ -7,10 +7,12 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { api, errorText } from '#lib/api.js';
+	import { session } from '#lib/stores/session.svelte.js';
 	import { ui } from '#lib/stores/ui.svelte.js';
 
 	let url = $state('');
-	let expiresAt = $state(0);
+	/** null: plain public address instead of a signed link */
+	let expiresAt = $state<number | null>(null);
 	let error = $state<string | null>(null);
 	let loading = $state(false);
 
@@ -32,7 +34,7 @@
 				expiresAt = r.expiresAt;
 				// The link lands on the clipboard right away.
 				await writeText(r.url);
-				toast.success('Paylaşım linki panoya kopyalandı');
+				toast.success(r.expiresAt ? 'Paylaşım linki panoya kopyalandı' : 'Herkese açık adres panoya kopyalandı');
 			})
 			.catch((e) => (error = errorText(e)))
 			.finally(() => (loading = false));
@@ -47,7 +49,9 @@
 <Dialog.Root open={!!ui.share} onOpenChange={(o) => !o && (ui.share = null)}>
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title>Paylaşım Linki ({ui.share?.days} gün)</Dialog.Title>
+			<Dialog.Title>
+				{session.credentials?.auth === 'anonymous' ? 'Herkese Açık Adres' : `Paylaşım Linki (${ui.share?.days} gün)`}
+			</Dialog.Title>
 			<Dialog.Description class="truncate">{ui.share?.item.name}</Dialog.Description>
 		</Dialog.Header>
 		{#if loading}
@@ -56,7 +60,14 @@
 			<p class="text-destructive text-sm" data-selectable>{error}</p>
 		{:else if url}
 			<Textarea readonly value={url} rows={4} class="font-mono text-xs break-all" onfocus={(e) => e.currentTarget.select()} />
-			<p class="text-muted-foreground text-xs">Link {expiry} tarihine kadar geçerli. Linke sahip herkes dosyayı indirebilir.</p>
+			<p class="text-muted-foreground text-xs">
+				{#if expiresAt}
+					Link {expiry} tarihine kadar geçerli. Linke sahip herkes dosyayı indirebilir.
+					{#if session.credentials?.auth === 'iam'}Geçici AWS kimliği kullanılıyorsa link, kimlik süresi dolunca geçersiz olur.{/if}
+				{:else}
+					Anonim bağlantıda imzalı link üretilemez. Bu adres, dosya herkese açık olduğu sürece çalışır.
+				{/if}
+			</p>
 		{/if}
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (ui.share = null)}>Kapat</Button>

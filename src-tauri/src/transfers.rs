@@ -1,12 +1,14 @@
 //! Upload/download queue with progress events and cancellation.
 
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use aws_sdk_s3::primitives::ByteStream;
+use bytes::Bytes;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use futures::{StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
@@ -21,8 +23,10 @@ pub fn app_sink(app: AppHandle) -> Sink {
     })
 }
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::Semaphore;
+use tokio::sync::{mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
 use crate::error::{s3, AppError, AppResult};
 use crate::metadata::{build_upload_headers, UploadMetadataSettings};
@@ -256,44 +260,106 @@ impl TransferManager {
 
         Ok(jobs
             .into_iter()
-            .map(|(key, size, local)| {
-                let (id, token) = self.register();
-                let ev = TransferEvent {
-                    id: id.clone(),
-                    direction: Direction::Download,
-                    name: key.rsplit('/').next().unwrap_or(&key).to_string(),
-                    remote_key: key.clone(),
-                    local_path: local.to_string_lossy().into_owned(),
-                    total: size,
-                    transferred: 0,
-                    status: Status::Queued,
-                    error: None,
-                    speed: 0.0,
-                    multipart: false,
-                };
-                let rep = Arc::new(Mutex::new(Reporter {
-                    sink: sink.clone(),
-                    ev: ev.clone(),
-                    started: Instant::now(),
-                    last_emit: None,
-                }));
-                let (mgr, spaces, sem) = (self.clone(), spaces.clone(), self.downloads.clone());
-                tauri::async_runtime::spawn(async move {
-                    let result = async {
-                        let _permit = tokio::select! {
-                            p = sem.acquire_owned() => p.map_err(|_| AppError::Cancelled)?,
-                            _ = token.cancelled() => return Err(AppError::Cancelled),
-                        };
-                        report(&rep, |r| r.set(Status::Running, None));
-                        download_one(&spaces, &key, &local, &rep, &token).await
-                    }
-                    .await;
-                    report(&rep, |r| r.finish(result));
-                    mgr.unregister(&id);
-                });
-                ev
-            })
+            .map(|(key, size, local)| self.spawn_download(sink.clone(), spaces.clone(), key, None, size, local))
             .collect())
+    }
+
+    /// Downloads one version of an object to `local`.
+    pub fn start_version_download(
+        self: &Arc<Self>,
+        sink: Sink,
+        spaces: Arc<Spaces>,
+        key: String,
+        version_id: String,
+        size: u64,
+        local: PathBuf,
+    ) -> TransferEvent {
+        self.spawn_download(sink, spaces, norm(&key).to_string(), Some(version_id), size, local)
+    }
+
+    fn spawn_download(
+        self: &Arc<Self>,
+        sink: Sink,
+        spaces: Arc<Spaces>,
+        key: String,
+        version_id: Option<String>,
+        size: u64,
+        local: PathBuf,
+    ) -> TransferEvent {
+        let (id, token) = self.register();
+        let ev = TransferEvent {
+            id: id.clone(),
+            direction: Direction::Download,
+            name: key.rsplit('/').next().unwrap_or(&key).to_string(),
+            remote_key: key.clone(),
+            local_path: local.to_string_lossy().into_owned(),
+            total: size,
+            transferred: 0,
+            status: Status::Queued,
+            error: None,
+            speed: 0.0,
+            multipart: false,
+        };
+        let rep = Arc::new(Mutex::new(Reporter { sink, ev: ev.clone(), started: Instant::now(), last_emit: None }));
+        let (mgr, sem) = (self.clone(), self.downloads.clone());
+        tauri::async_runtime::spawn(async move {
+            let result = async {
+                let _permit = tokio::select! {
+                    p = sem.acquire_owned() => p.map_err(|_| AppError::Cancelled)?,
+                    _ = token.cancelled() => return Err(AppError::Cancelled),
+                };
+                report(&rep, |r| r.set(Status::Running, None));
+                download_one(&spaces, &key, version_id.as_deref(), &local, &rep, &token).await
+            }
+            .await;
+            report(&rep, |r| r.finish(result));
+            mgr.unregister(&id);
+        });
+        ev
+    }
+
+    /// Packs the selection into one ZIP archive at `dest`, reported as a single transfer.
+    pub async fn start_zip(
+        self: &Arc<Self>,
+        sink: Sink,
+        spaces: Arc<Spaces>,
+        items: Vec<Item>,
+        dest: PathBuf,
+    ) -> AppResult<TransferEvent> {
+        let sources = zip_sources(&spaces, &items).await?;
+        if sources.is_empty() {
+            return Err(AppError::msg("Arşive eklenecek dosya yok"));
+        }
+        let (id, token) = self.register();
+        let ev = TransferEvent {
+            id: id.clone(),
+            direction: Direction::Download,
+            name: dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            remote_key: format!("{} dosya (ZIP)", sources.len()),
+            local_path: dest.to_string_lossy().into_owned(),
+            total: sources.iter().map(|s| s.size).sum(),
+            transferred: 0,
+            status: Status::Queued,
+            error: None,
+            speed: 0.0,
+            multipart: false,
+        };
+        let rep = Arc::new(Mutex::new(Reporter { sink, ev: ev.clone(), started: Instant::now(), last_emit: None }));
+        let (mgr, sem) = (self.clone(), self.downloads.clone());
+        tauri::async_runtime::spawn(async move {
+            let result = async {
+                let _permit = tokio::select! {
+                    p = sem.acquire_owned() => p.map_err(|_| AppError::Cancelled)?,
+                    _ = token.cancelled() => return Err(AppError::Cancelled),
+                };
+                report(&rep, |r| r.set(Status::Running, None));
+                zip_one(&spaces, &sources, &dest, &rep, &token).await
+            }
+            .await;
+            report(&rep, |r| r.finish(result));
+            mgr.unregister(&id);
+        });
+        Ok(ev)
     }
 }
 
@@ -376,11 +442,8 @@ async fn upload_one(
         let body = ByteStream::from_path(&req.local_path)
             .await
             .map_err(|e| AppError::msg(format!("Dosya okunamadı: {e}")))?;
-        let send = spaces
-            .client
-            .put_object()
-            .bucket(&spaces.bucket)
-            .key(&key)
+        let request = spaces.client.put_object().bucket(&spaces.bucket).key(&key);
+        let send = with_encryption!(request, &spaces.encryption)
             .body(body)
             .acl(acl.canned())
             .set_content_type(h.content_type)
@@ -394,11 +457,8 @@ async fn upload_one(
         return Ok(());
     }
 
-    let created = spaces
-        .client
-        .create_multipart_upload()
-        .bucket(&spaces.bucket)
-        .key(&key)
+    let request = spaces.client.create_multipart_upload().bucket(&spaces.bucket).key(&key);
+    let created = with_encryption!(request, &spaces.encryption)
         .acl(acl.canned())
         .set_content_type(h.content_type)
         .set_content_disposition(h.content_disposition)
@@ -416,12 +476,13 @@ async fn upload_one(
     match result {
         Ok(mut parts) => {
             parts.sort_by_key(|p| p.part_number());
-            spaces
+            let request = spaces
                 .client
                 .complete_multipart_upload()
                 .bucket(&spaces.bucket)
                 .key(&key)
-                .upload_id(&upload_id)
+                .upload_id(&upload_id);
+            with_customer_key!(request, spaces.encryption.customer())
                 .multipart_upload(CompletedMultipartUpload::builder().set_parts(Some(parts)).build())
                 .send()
                 .await
@@ -457,12 +518,8 @@ async fn upload_parts(
             f.seek(std::io::SeekFrom::Start(offset)).await?;
             f.read_exact(&mut buf).await?;
             let part_number = (i + 1) as i32;
-            let out = spaces
-                .client
-                .upload_part()
-                .bucket(&spaces.bucket)
-                .key(key)
-                .upload_id(upload_id)
+            let request = spaces.client.upload_part().bucket(&spaces.bucket).key(key).upload_id(upload_id);
+            let out = with_customer_key!(request, spaces.encryption.customer())
                 .part_number(part_number)
                 .body(ByteStream::from(buf))
                 .send()
@@ -478,9 +535,149 @@ async fn upload_parts(
         .await
 }
 
+fn part_path(local: &Path) -> PathBuf {
+    local.with_file_name(format!(
+        "{}.part",
+        local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    ))
+}
+
+struct ZipSource {
+    key: String,
+    /// Path inside the archive, `/` separated.
+    name: String,
+    size: u64,
+}
+
+/// Makes archive paths unique: `a/b.txt` → `a/b (1).txt`.
+fn unique_name(name: String, used: &mut HashSet<String>) -> String {
+    if used.insert(name.to_lowercase()) {
+        return name;
+    }
+    let file_start = name.rfind('/').map_or(0, |i| i + 1);
+    let dot = name[file_start..].rfind('.').filter(|i| *i > 0).map_or(name.len(), |i| file_start + i);
+    let (base, ext) = name.split_at(dot);
+    (1..)
+        .map(|n| format!("{base} ({n}){ext}"))
+        .find(|c| used.insert(c.to_lowercase()))
+        .unwrap_or_else(|| name.clone())
+}
+
+/// Resolves the selection to archive entries, applying the same traversal
+/// protection as plain downloads so extracting can never escape the folder.
+async fn zip_sources(spaces: &Spaces, items: &[Item]) -> AppResult<Vec<ZipSource>> {
+    let mut used = HashSet::new();
+    let mut out = Vec::new();
+    for it in items {
+        match it.kind {
+            ItemKind::File => out.push(ZipSource {
+                key: norm(&it.path).to_string(),
+                name: unique_name(safe_name(&it.name), &mut used),
+                size: it.size,
+            }),
+            ItemKind::Folder => {
+                let prefix = as_prefix(&it.path);
+                let root = safe_name(it.name.trim_end_matches('/'));
+                for o in spaces.list_all(&prefix, false).await? {
+                    let rel: Vec<_> = safe_relative(&o.key[prefix.len()..])
+                        .iter()
+                        .map(|c| c.to_string_lossy().into_owned())
+                        .collect();
+                    if rel.is_empty() {
+                        continue;
+                    }
+                    let name = unique_name(format!("{root}/{}", rel.join("/")), &mut used);
+                    out.push(ZipSource { key: o.key, name, size: o.size });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+enum ZipMsg {
+    Entry { name: String, size: u64 },
+    Data(Bytes),
+    Finish,
+}
+
+/// Blocking side of the archive: compression and disk writes stay off the
+/// async workers. Without `Finish` the archive is left incomplete.
+fn zip_writer(path: PathBuf, mut rx: mpsc::Receiver<ZipMsg>) -> AppResult<()> {
+    let fail = |e: zip::result::ZipError| AppError::msg(format!("ZIP yazılamadı: {e}"));
+    let mut zip = ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(path)?));
+    while let Some(msg) = rx.blocking_recv() {
+        match msg {
+            ZipMsg::Entry { name, size } => {
+                let options = SimpleFileOptions::default()
+                    .compression_method(CompressionMethod::Deflated)
+                    .large_file(size >= u32::MAX as u64);
+                zip.start_file(name, options).map_err(fail)?;
+            }
+            ZipMsg::Data(bytes) => zip.write_all(&bytes)?,
+            ZipMsg::Finish => {
+                zip.finish().map_err(fail)?.flush()?;
+                return Ok(());
+            }
+        }
+    }
+    Err(AppError::Cancelled)
+}
+
+async fn zip_feed(spaces: &Spaces, sources: &[ZipSource], tx: mpsc::Sender<ZipMsg>, rep: &Shared) -> AppResult<()> {
+    // A closed channel means the writer failed; its own error is reported instead.
+    let closed = |_| AppError::msg("ZIP yazılamadı");
+    for src in sources {
+        let request = spaces.client.get_object().bucket(&spaces.bucket).key(&src.key);
+        let out = with_customer_key!(request, spaces.read_key(&src.key, None).await)
+            .send()
+            .await
+            .map_err(s3("İndirme hatası"))?;
+        let size = out.content_length().map_or(src.size, |n| n.max(0) as u64);
+        tx.send(ZipMsg::Entry { name: src.name.clone(), size }).await.map_err(closed)?;
+        let mut body = out.body;
+        while let Some(bytes) = body.try_next().await.map_err(|e| AppError::msg(format!("İndirme hatası: {e}")))? {
+            let n = bytes.len() as u64;
+            tx.send(ZipMsg::Data(bytes)).await.map_err(closed)?;
+            report(rep, |r| r.add(n));
+        }
+    }
+    tx.send(ZipMsg::Finish).await.map_err(closed)
+}
+
+async fn zip_one(
+    spaces: &Spaces,
+    sources: &[ZipSource],
+    dest: &Path,
+    rep: &Shared,
+    token: &CancellationToken,
+) -> AppResult<()> {
+    let tmp = part_path(dest);
+    let (tx, rx) = mpsc::channel(8);
+    let path = tmp.clone();
+    let writer = tokio::task::spawn_blocking(move || zip_writer(path, rx));
+    // Whichever way this ends, the sender is dropped and the writer stops.
+    let fed = tokio::select! {
+        r = zip_feed(spaces, sources, tx, rep) => r,
+        _ = token.cancelled() => Err(AppError::Cancelled),
+    };
+    let written = writer.await.map_err(|e| AppError::msg(format!("ZIP yazılamadı: {e}")))?;
+    let result = match (fed, written) {
+        // Cancelled on the writer side only means the feed stopped early.
+        (Err(e), Ok(()) | Err(AppError::Cancelled)) => Err(e),
+        (_, Err(e)) => Err(e),
+        (Ok(()), Ok(())) => tokio::fs::rename(&tmp, dest).await.map_err(AppError::from),
+    };
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    result
+}
+
 async fn download_one(
     spaces: &Spaces,
     key: &str,
+    version_id: Option<&str>,
     local: &Path,
     rep: &Shared,
     token: &CancellationToken,
@@ -488,14 +685,20 @@ async fn download_one(
     if let Some(parent) = local.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let tmp = local.with_file_name(format!(
-        "{}.part",
-        local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-    ));
+    let tmp = part_path(local);
 
     let result = async {
+        let get = async {
+            let request = spaces
+                .client
+                .get_object()
+                .bucket(&spaces.bucket)
+                .key(key)
+                .set_version_id(version_id.map(String::from));
+            with_customer_key!(request, spaces.read_key(key, version_id).await).send().await
+        };
         let out = tokio::select! {
-            r = spaces.client.get_object().bucket(&spaces.bucket).key(key).send() => r.map_err(s3("İndirme hatası"))?,
+            r = get => r.map_err(s3("İndirme hatası"))?,
             _ = token.cancelled() => return Err(AppError::Cancelled),
         };
         if let Some(len) = out.content_length() {
@@ -541,6 +744,18 @@ mod tests {
     fn traversal_is_stripped() {
         assert_eq!(safe_relative("../../etc/passwd"), PathBuf::from("etc/passwd"));
         assert_eq!(safe_relative("a//./b/c.txt"), PathBuf::from("a/b/c.txt"));
+    }
+
+    #[test]
+    fn archive_names_stay_unique() {
+        let mut used = HashSet::new();
+        let mut name = |n: &str| unique_name(n.to_string(), &mut used);
+        assert_eq!(name("a/b.txt"), "a/b.txt");
+        assert_eq!(name("a/B.txt"), "a/B (1).txt");
+        assert_eq!(name("a.d/c"), "a.d/c");
+        assert_eq!(name("a.d/c"), "a.d/c (1)");
+        assert_eq!(name(".env"), ".env");
+        assert_eq!(name(".env"), ".env (1)");
     }
 
     #[test]
@@ -597,7 +812,7 @@ mod live {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs S3M_IT_* env vars and a live endpoint"]
     async fn live_transfers() {
-        let spaces = Arc::new(crate::s3::live::spaces().expect("S3M_IT_* not set"));
+        let spaces = Arc::new(crate::s3::live::spaces().await.expect("S3M_IT_* not set"));
         let mgr = Arc::new(TransferManager::default());
         let root = format!("it-tx-{}/", uuid::Uuid::new_v4());
         let local = std::env::temp_dir().join(format!("s3m-tx-{}", uuid::Uuid::new_v4()));
@@ -644,6 +859,32 @@ mod live {
         assert_eq!(std::fs::read(dl.join("site/img/big.bin")).unwrap(), big);
         assert_eq!(std::fs::read(dl.join("site/index.html")).unwrap(), b"<h1>hi</h1>");
         assert!(!dl.join("site/img/big.bin.part").exists());
+
+        // Pack a folder and a single file into one archive and read it back.
+        let zip_path = local.join("site.zip");
+        let folder = Item { name: "site".into(), path: format!("{root}site/"), kind: ItemKind::Folder, size: 0, modified: None, etag: None };
+        let single = Item { name: "index.html".into(), path: format!("{root}site/index.html"), kind: ItemKind::File, size: 11, modified: None, etag: None };
+        let (sink, seen) = collector();
+        let ev = mgr.start_zip(sink, spaces.clone(), vec![folder.clone(), single], zip_path.clone()).await.unwrap();
+        let e = wait_all(&seen, &[ev.id]).await.remove(0);
+        assert_eq!(e.status, Status::Done, "{:?}", e.error);
+        assert_eq!(e.transferred, e.total);
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+        assert_eq!(archive.len(), 3);
+        for (name, expected) in [("site/img/big.bin", big.as_slice()), ("site/index.html", b"<h1>hi</h1>"), ("index.html", b"<h1>hi</h1>")] {
+            let mut got = Vec::new();
+            std::io::Read::read_to_end(&mut archive.by_name(name).unwrap(), &mut got).unwrap();
+            assert!(got == expected, "{name} differs");
+        }
+
+        // A cancelled archive leaves neither the file nor its partial.
+        let gone = local.join("cancelled.zip");
+        let (sink, seen) = collector();
+        let ev = mgr.start_zip(sink, spaces.clone(), vec![folder], gone.clone()).await.unwrap();
+        mgr.cancel(&ev.id);
+        let e = wait_all(&seen, &[ev.id]).await.remove(0);
+        assert_eq!(e.status, Status::Cancelled);
+        assert!(!gone.exists() && !part_path(&gone).exists());
 
         // Cancel a multipart upload mid-flight: no object, no orphaned parts.
         let huge = local.join("huge.bin");

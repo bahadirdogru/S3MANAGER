@@ -17,6 +17,46 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-11-30 — v1.1.0 sürümü
+
+- **Ne:** Aşağıdaki 2026-11-30 değişiklikleri v1.1.0 olarak yayınlandı. Sürüm üç dosyada güncellendi, `release-notes/v1.1.0.md` eklendi, sitedeki sürüm rozeti ve indirme dosya adları güncellendi.
+- **Dosyalar:** `package.json`, `src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, `release-notes/v1.1.0.md`, `docs/index.html`
+
+---
+
+## 2026-11-30 — Klasör dosya listesini dışa aktarma
+
+- **Ne:** Klasör sağ tık menüsü, boş alan menüsü ve yol çubuğu düğmesinden `list.txt`: alt klasörler dahil tüm dosyalar, klasöre göre yol, satır başına bir dosya (UTF-8). Anahtardaki satır sonları `\n` olarak yazılır; boş klasörde dosya oluşturulmaz.
+- **Dosyalar:** `src-tauri/src/{s3,commands,lib}.rs`, `src/lib/{api,actions}.ts`, `FileTable.svelte`, `Explorer.svelte`
+
+---
+
+## 2026-11-30 — Dosya listesi sanallaştırma
+
+- **Sorun:** Sayfalama vardı ama yüklenen her satır DOM'da kalıyordu. 10.000 dosyada ~125 bin DOM düğümü; tümünü seçmek ~5 s (4x yavaşlatılmış CPU'da ~23 s).
+- **Çözüm:** Sabit satır yüksekliğiyle sanal liste; `IntersectionObserver` ve `content-visibility` kaldırıldı. `items` `$state.raw`, sıralamada tek `Intl.Collator`. ACL yalnızca kaydırma durunca görünen satırlar için istenir.
+- **Ayrıca:** önbellekten açılan klasörde yarım kalan isteğin `loading` bayrağını açık bırakması düzeltildi.
+- **Ölçüm (headless Chromium, 10.000 dosya):** DOM 528 düğüm, tümünü seç 17 ms, boyuta göre sırala 11 ms, kaydırmada ortanca kare 17 ms.
+- **Dosyalar:** `src/lib/components/app/FileTable.svelte`, `src/lib/stores/explorer.svelte.ts`
+
+---
+
+## 2026-11-30 — Profiller, bucket yönetimi, ZIP, sürümler, IAM/anonim, SSE, public link şablonu
+
+- **Ne:** `cloudlena/s3manager`'da olup burada olmayan yedi özellik eklendi.
+  - Bağlantı profilleri (`[profile:<ad>]`), araç çubuğundan geçiş; `[digitalocean]` açılış bağlantısı olarak korundu
+  - Bucket listeleme/oluşturma/silme/açma ve politika düzenleyici
+  - Seçimi ZIP olarak indirme (`zip` crate, akışlı, iptal edilebilir)
+  - Nesne sürüm geçmişi ve sürüm indirme
+  - Anonim erişim ve AWS varsayılan kimlik zinciri (`aws-config`)
+  - SSE-S3 / SSE-KMS / SSE-C (yükleme, multipart, kopya, metadata, indirme, önizleme, ZIP)
+  - Public link şablonu (`{key}`, `{bucket}`); public URL hesabı frontend'den Rust'a taşındı
+- **Düzeltmeler:** onay diyalogları özellik diyaloglarının arkasında açılıyordu (`DialogHost` sona alındı); giriş kartının üstü küçük pencerede kaydırılarak görülemiyordu; `config.ini` okunurken tırnakla başlayan değerler bozuluyordu.
+- **Test:** yeni birim ve canlı testler; SSE-C TLS'li MinIO'da, SSE-S3/KMS KMS anahtarlı MinIO'da doğrulandı. CI MinIO'su KMS anahtarıyla başlar (SSE-C CI'da atlanır). Arayüz sahte Tauri backend'iyle headless Chromium'da gezildi.
+- **Dosyalar:** `src-tauri/src/{buckets,versions,encryption,encryption_live}.rs` (yeni) ve mevcut modüller, `src/lib/**`, `.github/workflows/ci.yml`, üst düzey md dosyaları
+
+---
+
 ## 2026-11-25 — Erişim sütunu taşması, yeni ekran görüntüleri
 
 - **Sorun:** Dosya tablosunda "Herkese açık" etiketi 5.5rem'lik Erişim sütununa sığmayıp iki satıra kırılıyor ve `h-8` satırın dışına taşıyordu.
