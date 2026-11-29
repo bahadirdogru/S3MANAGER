@@ -2,7 +2,7 @@
 
 # S3MANAGER
 
-**DigitalOcean Spaces ve diğer S3 uyumlu depolama servisleri için çapraz platform masaüstü dosya yöneticisi**
+**Tüm S3 uyumlu depolama servisleri için çapraz platform masaüstü dosya yöneticisi**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/bahadirdogru/S3MANAGER?label=release)](https://github.com/bahadirdogru/S3MANAGER/releases)
@@ -32,7 +32,7 @@
 
 ## Hakkında
 
-**S3MANAGER**, DigitalOcean Spaces'teki — veya AWS S3, MinIO, Cloudflare R2 gibi herhangi bir S3 uyumlu servisteki — dosyalarınızı yerel bir masaüstü uygulaması deneyimiyle yönetmenizi sağlar. Yükleme, indirme, paylaşım ve klasör yönetimi tek bir modern arayüzde birleşir.
+**S3MANAGER**, AWS S3, DigitalOcean Spaces, MinIO, Cloudflare R2 ve diğer tüm S3 uyumlu depolama servislerindeki dosyalarınızı yerel bir masaüstü uygulaması deneyimiyle yönetmenizi sağlar. Yükleme, indirme, paylaşım ve klasör yönetimi tek bir modern arayüzde birleşir.
 
 v1.0.0'dan itibaren uygulama **Tauri 2** ile geliştirilir: **Rust** backend (`aws-sdk-s3`, `tokio`) ve **shadcn-svelte** bileşenleri kullanan **SvelteKit + TypeScript** frontend. Önceki PySide6 (Python) sürümü v0.0.9'a kadarki release'lerde bulunur.
 

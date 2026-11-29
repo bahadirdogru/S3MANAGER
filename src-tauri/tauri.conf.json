@@ -45,7 +45,7 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
-    "shortDescription": "S3 compatible storage manager",
+    "shortDescription": "Cross-platform desktop file manager for all S3-compatible storage services",
     "licenseFile": "../LICENSE",
     "windows": {
       "wix": {

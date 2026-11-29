@@ -2,7 +2,7 @@
 
 # S3MANAGER
 
-**Cross-platform desktop file manager for DigitalOcean Spaces and other S3-compatible storage services**
+**Cross-platform desktop file manager for all S3-compatible storage services**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/bahadirdogru/S3MANAGER?label=release)](https://github.com/bahadirdogru/S3MANAGER/releases)
@@ -34,7 +34,7 @@
 
 ## About
 
-**S3MANAGER** lets you manage files on DigitalOcean Spaces — or any S3-compatible service such as AWS S3, MinIO or Cloudflare R2 — with a native desktop experience. Upload, download, sharing and folder management come together in a single modern interface.
+**S3MANAGER** lets you manage files on any S3-compatible storage service — AWS S3, DigitalOcean Spaces, MinIO, Cloudflare R2 and others — with a native desktop experience. Upload, download, sharing and folder management come together in a single modern interface.
 
 Since v1.0.0 the app is built with **Tauri 2**: a **Rust** backend (`aws-sdk-s3`, `tokio`) and a **SvelteKit + TypeScript** frontend using **shadcn-svelte** components. The earlier PySide6 (Python) version is available in releases up to v0.0.9.
 

@@ -17,6 +17,12 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-11-30 — Tanıtım cümlesi
+
+- **Ne:** “DigitalOcean Spaces ve diğer S3 uyumlu servisler” ifadesi “tüm S3 uyumlu depolama servisleri” oldu (README’ler, site, giriş ve Hakkında ekranı, paket açıklaması, LICENSE başlığı, GitHub depo açıklaması). Sağlayıcı seçimindeki DigitalOcean Spaces seçeneği ve eski sürüm notları aynı kaldı.
+
+---
+
 ## 2026-11-30 — Linux ARM64 paketleri
 
 - **Ne:** CI ve release matrislerine `ubuntu-22.04-arm` eklendi (AppImage, deb, rpm); `latest.json` denetimi `linux-aarch64-*` girişlerini de arıyor. ARM64 paketleri gerçek donanımda denenmedi.

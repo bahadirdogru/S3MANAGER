@@ -127,7 +127,7 @@
 				<CloudIcon class="size-6" />
 			</div>
 			<Card.Title class="text-xl">S3MANAGER</Card.Title>
-			<Card.Description>DigitalOcean Spaces veya S3 uyumlu depoya bağlanın.</Card.Description>
+			<Card.Description>S3 uyumlu depolama servisinize bağlanın.</Card.Description>
 		</Card.Header>
 		<Card.Content>
 			<form id="login" class="grid gap-4" onsubmit={submit}>
