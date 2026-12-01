@@ -1,0 +1,32 @@
+# Tanıtım sitesi: GitHub Pages (Jekyll), kaynak docs/.
+title: S3MANAGER
+short_title: S3MANAGER
+description: S3MANAGER ile tüm S3 uyumlu depolama servislerindeki dosyalarınızı yerel masaüstü deneyimiyle yönetin. Yükleme, indirme, paylaşım ve önizleme tek arayüzde.
+url: https://s3manager.bahadirdogru.com
+baseurl: ""
+lang: tr
+key: s3manager
+hue: 55
+repo: https://github.com/bahadirdogru/S3MANAGER
+license_name: AGPL-3.0
+license_url: https://github.com/bahadirdogru/S3MANAGER/blob/main/LICENSE
+footer_note: S3MANAGER, AGPL-3.0-or-later lisanslı özgür bir yazılımdır. Bu sitede çerez, izleyici ya da dış kaynak yoktur.
+favicon: /assets/icon.png
+og_image: /assets/og-image.png
+csp: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+extra_css:
+  - /assets/css/site.css
+# Tek sayfa olduğu için arama yok.
+search: false
+nav:
+  - { title: Özellikler, url: "/#ozellikler" }
+  - { title: Ekran görüntüleri, url: "/#ekran-goruntuleri" }
+  - { title: Nasıl çalışır, url: "/#nasil-calisir" }
+  - { title: İndir, url: "/#indir" }
+
+# Sitede gösterilen sürüm (rozet ve indirme dosya adları). Yeni sürüm yayınlanınca güncelleyin.
+version: "1.1.0"
+
+# docs/README.md yayın notudur; sitede sayfa olmaz.
+exclude:
+  - README.md

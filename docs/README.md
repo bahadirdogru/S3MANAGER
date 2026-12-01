@@ -1,6 +1,6 @@
 # GitHub Pages yayını
 
-Bu klasör statik tanıtım sitesini içerir.
+Bu klasör tanıtım sitesini içerir. GitHub Pages, Jekyll ile derleyip yayınlar. Bu dosya sitede sayfa olmaz (`_config.yml` → `exclude`).
 
 ## İlk kurulum (bir kez)
 
@@ -13,9 +13,26 @@ Bu klasör statik tanıtım sitesini içerir.
 
 Özel domain: `docs/CNAME` dosyasında tanımlı. GitHub Pages ayarlarında **Custom domain** alanına aynı adresi girin.
 
+## Yapı
+
+- `index.html` — tek sayfa (`landing` düzeni)
+- `_config.yml` — başlık, menü, sürüm
+- `_layouts/`, `_includes/`, `_data/family.yml`, `assets/css/theme.css`, `assets/js/`, `assets/fonts/`, `assets/images/`, `search.json` — bahadirdogru.com ailesinin ortak teması; tüm depolarda aynıdır, burada değiştirmeyin
+- `assets/css/site.css` — yalnızca bu siteye özel kurallar
+
+Site dışarıdan betik, font, görsel ya da API isteği yüklemez.
+
 ## Yerel önizleme
 
-`docs/index.html` dosyasını tarayıcıda açın veya `npx serve docs` çalıştırın.
+Jekyll gerekir (GitHub Pages sürümü 3.10):
+
+```bash
+jekyll serve -s docs -d /tmp/s3manager-site
+```
+
+## Sürüm
+
+Rozetteki ve indirme tablosundaki sürüm `_config.yml` içindeki `version` değeridir; yeni sürüm yayınlanınca güncelleyin.
 
 ## Ekran görüntüleri
 

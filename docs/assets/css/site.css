@@ -1,0 +1,17 @@
+/* S3MANAGER sitesi: ortak temanın (theme.css) üzerine ek kurallar. */
+
+.hero .eyebrow { margin: 0; }
+.hero-meta { justify-content: center; margin-top: 1.5rem; }
+.shot { width: 100%; margin: 2.5rem 0 0; }
+.shot img, .gallery img { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md); }
+
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem 1rem; }
+.gallery figure { margin: 0; }
+.gallery a:hover img { border-color: var(--ring); }
+.gallery figcaption strong { color: var(--foreground); font-weight: 600; }
+
+.steps { padding: 0; list-style: none; counter-reset: step; }
+.steps li::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--secondary); color: var(--secondary-foreground); font-weight: 600; }
+
+.callout p { margin: 0; }
+.landing code { font-size: .85em; padding: .15em .375em; border-radius: calc(var(--radius) - 5px); background: var(--muted); overflow-wrap: anywhere; }
