@@ -4,7 +4,7 @@
 
 **Cross-platform desktop file manager for all S3-compatible storage services**
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: AGPL v3+](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/bahadirdogru/S3MANAGER?label=release)](https://github.com/bahadirdogru/S3MANAGER/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-backend-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -38,7 +38,7 @@
 
 Since v1.0.0 the app is built with **Tauri 2**: a **Rust** backend (`aws-sdk-s3`, `tokio`) and a **SvelteKit + TypeScript** frontend using **shadcn-svelte** components. The earlier PySide6 (Python) version is available in releases up to v0.0.9.
 
-This project is developed by [Bahadır Doğru](https://bahadirdogru.com) under the name **S3MANAGER** and is released as open source under the **GPL-3.0** license.
+This project is developed by [Bahadır Doğru](https://bahadirdogru.com) under the name **S3MANAGER** and is released as open source under the **AGPL-3.0-or-later** license.
 
 ## Features
 
@@ -294,7 +294,7 @@ MinIO ignores canned ACLs; on Spaces or AWS also set `S3M_IT_ACL=1` to assert th
 
 ### Release
 
-Set the same version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, add `release-notes/vX.Y.Z.md`, commit, then:
+Set the same version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, add `release-notes/vX.Y.Z.md`, commit, then (once the release is published, set `version` in `docs/_config.yml` so the website shows it):
 
 ```bash
 git tag v1.1.0
@@ -332,6 +332,6 @@ Signing needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGN
 
 **S3MANAGER** — Copyright © 2026 [Bahadır Doğru](https://bahadirdogru.com)
 
-This project is released as open source under the [GNU General Public License v3.0](LICENSE).
+This project is released as open source under the [GNU Affero General Public License v3.0 or later](LICENSE).
 
 </div>

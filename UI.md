@@ -24,7 +24,7 @@ Yığın: **shadcn-svelte** (`vega` stili, `bits-ui` tabanlı), **Tailwind CSS 4
 
 ## Renk paleti
 
-Kaynak: `src/routes/layout.css` (`:root` = açık, `.dark` = koyu). Pazarlama sitesi (`docs/css/style.css`) aynı paleti kullanır; değişikliklerde iki dosyayı senkron tutun.
+Kaynak: `src/routes/layout.css` (`:root` = açık, `.dark` = koyu). Tanıtım sitesi (`docs/`) bu paleti kullanmaz; bahadirdogru.com ailesinin ortak temasıyla çizilir.
 
 | Token | Açık | Koyu | Kullanım |
 |-------|------|------|----------|

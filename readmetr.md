@@ -4,7 +4,7 @@
 
 **Tüm S3 uyumlu depolama servisleri için çapraz platform masaüstü dosya yöneticisi**
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: AGPL v3+](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/bahadirdogru/S3MANAGER?label=release)](https://github.com/bahadirdogru/S3MANAGER/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-backend-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -36,7 +36,7 @@
 
 v1.0.0'dan itibaren uygulama **Tauri 2** ile geliştirilir: **Rust** backend (`aws-sdk-s3`, `tokio`) ve **shadcn-svelte** bileşenleri kullanan **SvelteKit + TypeScript** frontend. Önceki PySide6 (Python) sürümü v0.0.9'a kadarki release'lerde bulunur.
 
-Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** adıyla geliştirilmekte olup **GPL-3.0** lisansı ile açık kaynak olarak yayınlanmaktadır.
+Bu proje [Bahadır Doğru](https://bahadirdogru.com) tarafından **S3MANAGER** adıyla geliştirilmekte olup **AGPL-3.0-or-later** lisansı ile açık kaynak olarak yayınlanmaktadır.
 
 ## Özellikler
 
@@ -249,7 +249,7 @@ MinIO canned ACL'leri yok sayar; Spaces veya AWS'de ACL doğrulaması için `S3M
 
 ### Release
 
-Aynı sürümü `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` ve `package.json` dosyalarına yazın, `release-notes/vX.Y.Z.md` ekleyin, commit edin:
+Aynı sürümü `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` ve `package.json` dosyalarına yazın, `release-notes/vX.Y.Z.md` ekleyin, commit edin (release yayınlandıktan sonra tanıtım sitesi için `docs/_config.yml` içindeki `version` değerini de güncelleyin):
 
 ```bash
 git tag v1.1.0
@@ -287,6 +287,6 @@ Bu projenin kodlama sürecinde **LLM (Large Language Model)** araçları kullan�
 
 **S3MANAGER** — Copyright © 2026 [Bahadır Doğru](https://bahadirdogru.com)
 
-Bu proje [GNU General Public License v3.0](LICENSE) lisansı ile açık kaynak olarak yayınlanmaktadır.
+Bu proje [GNU Affero General Public License v3.0 veya sonrası](LICENSE) lisansı ile açık kaynak olarak yayınlanmaktadır.
 
 </div>

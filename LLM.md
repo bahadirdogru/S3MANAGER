@@ -45,7 +45,7 @@ S3MANAGER/
 │           ├── app/         # Explorer, FileTable, PreviewPanel, TransferPanel, LoginView, *Dialog, DialogHost
 │           └── ui/          # shadcn-svelte üretimi — elle düzenleme
 ├── static/                  # favicon
-├── docs/                    # Tanıtım sitesi (GitHub Pages)
+├── docs/                    # Tanıtım sitesi (GitHub Pages + Jekyll; ortak tema dosyaları elle değiştirilmez, ek stil assets/css/site.css)
 ├── release-notes/           # vX.Y.Z.md → GitHub Release gövdesi
 ├── assets/                  # kaynak ikon (icon.png → `pnpm tauri icon assets/icon.png`)
 ├── .github/workflows/       # ci.yml (check + test + MinIO canlı test → build matrisi), release.yml (tauri-action)
@@ -104,4 +104,4 @@ Olay: `transfer` → `TransferEvent { id, direction, name, remoteKey, localPath,
 
 ## Release
 
-Üç dosyada sürümü güncelle → `release-notes/vX.Y.Z.md` → commit → `git push origin main`, CI yeşil olunca `git tag vX.Y.Z && git push origin vX.Y.Z`. Taslak release → imzalı derleme → `latest.json` denetimi → yayın. Secret’lar: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. `release.yml` tauri-action ile Windows (nsis + msi; MSI dili `tr-TR`, çünkü WiX 1252 kod sayfası LICENSE içindeki ı/ğ harflerini taşıyamıyor), macOS arm64 + x86_64 (dmg), Linux x86_64 + arm64 (AppImage, deb, rpm; arm64 `ubuntu-22.04-arm` üzerinde) üretir.
+Üç dosyada sürümü güncelle → `release-notes/vX.Y.Z.md` → commit → `git push origin main`, CI yeşil olunca `git tag vX.Y.Z && git push origin vX.Y.Z`. Taslak release → imzalı derleme → `latest.json` denetimi → yayın → `docs/_config.yml` `version` (site rozeti ve indirme dosya adları). Secret’lar: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. `release.yml` tauri-action ile Windows (nsis + msi; MSI dili `tr-TR`, çünkü WiX 1252 kod sayfası LICENSE içindeki ı/ğ harflerini taşıyamıyor), macOS arm64 + x86_64 (dmg), Linux x86_64 + arm64 (AppImage, deb, rpm; arm64 `ubuntu-22.04-arm` üzerinde) üretir.

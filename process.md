@@ -17,6 +17,14 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-12-01 — AGPL-3.0 lisansı ve yeni tanıtım sitesi
+
+- **Ne:** Lisans GPL-3.0 yerine AGPL-3.0-or-later (LICENSE, `src-tauri/Cargo.toml`, `package.json`, README’ler, Hakkında ekranı, site). Yayınlanmış sürümler eski lisanslarıyla kalır.
+- **Site:** bahadirdogru.com ailesinin ortak Jekyll temasına taşındı; dış istek yok (GitHub API’den sürüm çekme kaldırıldı, sürüm `docs/_config.yml` → `version`), büyütme penceresi yerine görsel bağlantısı. Bölüm çapaları korundu.
+- **Dosyalar:** `LICENSE`, `src-tauri/Cargo.toml`, `package.json`, `SettingsDialog.svelte`, `README.md`, `readmetr.md`, `LLM.md`, `UI.md`, `docs/`
+
+---
+
 ## 2026-11-30 — Tanıtım cümlesi
 
 - **Ne:** “DigitalOcean Spaces ve diğer S3 uyumlu servisler” ifadesi “tüm S3 uyumlu depolama servisleri” oldu (README’ler, site, giriş ve Hakkında ekranı, paket açıklaması, LICENSE başlığı, GitHub depo açıklaması). Sağlayıcı seçimindeki DigitalOcean Spaces seçeneği ve eski sürüm notları aynı kaldı.

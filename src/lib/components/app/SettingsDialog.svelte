@@ -281,7 +281,7 @@
 			<Tabs.Content value="about" class="grid content-start gap-3 pt-3 text-sm">
 				<p><span class="font-semibold">S3MANAGER</span> v{session.version} — Tauri + SvelteKit</p>
 				<p class="text-muted-foreground">
-					Tüm S3 uyumlu depolama servisleri için çapraz platform masaüstü dosya yöneticisi. Geliştirici: Bahadır Doğru. Lisans: GPL-3.0.
+					Tüm S3 uyumlu depolama servisleri için çapraz platform masaüstü dosya yöneticisi. Geliştirici: Bahadır Doğru. Lisans: AGPL-3.0-or-later.
 				</p>
 				<div class="flex gap-2">
 					<Button variant="outline" onclick={checkUpdate} disabled={checking}>
