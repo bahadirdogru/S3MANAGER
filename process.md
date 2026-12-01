@@ -17,6 +17,13 @@ Ters kronolojik sıra. Gelecek işler burada tutulmaz.
 
 ---
 
+## 2026-12-01 — Sitede multipart eşiği
+
+- **Ne:** Tanıtım sitesindeki “multipart (>100 MB)” ifadesi koddaki eşik olan 16 MB ile düzeltildi.
+- **Dosyalar:** `docs/index.html`
+
+---
+
 ## 2026-12-01 — AGPL-3.0 lisansı ve yeni tanıtım sitesi
 
 - **Ne:** Lisans GPL-3.0 yerine AGPL-3.0-or-later (LICENSE, `src-tauri/Cargo.toml`, `package.json`, README’ler, Hakkında ekranı, site). Yayınlanmış sürümler eski lisanslarıyla kalır.
